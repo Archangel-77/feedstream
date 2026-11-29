@@ -57,3 +57,30 @@ def test_rate_limit_configuration_values():
     assert get_rate_limit("ops") == "1000/hour"
     assert get_rate_limit("events") == "100/minute"
     assert get_rate_limit("unknown_tag") == "1000/hour"
+
+
+@pytest.mark.asyncio
+async def test_limits_fail_open_when_storage_is_unreachable():
+    """A dead Redis must not turn rate-limited endpoints into 500s."""
+    from fastapi import FastAPI, Request
+    from slowapi import Limiter
+    from slowapi.util import get_remote_address
+
+    offline_limiter = Limiter(
+        key_func=get_remote_address,
+        storage_uri="redis://127.0.0.1:1/0",
+        in_memory_fallback_enabled=True,
+        swallow_errors=True,
+    )
+    test_app = FastAPI()
+
+    @test_app.get("/ping")
+    @offline_limiter.limit("1000/hour")
+    async def ping(request: Request):
+        return {"ok": True}
+
+    async with AsyncClient(transport=ASGITransport(app=test_app), base_url="http://test") as client:
+        response = await client.get("/ping")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True}

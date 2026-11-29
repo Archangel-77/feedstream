@@ -13,6 +13,7 @@ Verified after the changes: `pytest` → 51 passed, `ruff check .` clean, `ruff 
 - [x] [`fly.toml`](fly.toml) now defines the missing `worker` process, `WORKER_METRICS_PORT`, `kill_signal`/`kill_timeout`, and a `[deploy] release_command = "alembic upgrade head"`, so migrations run on every release.
 - [x] [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) is manual-only, has a `concurrency` group, and fails with an actionable message when `FLY_API_TOKEN` is missing.
 - [x] Worker metrics are documented as private-network only (`feedstream.internal:9100`) instead of an assumed public scrape.
+- [x] **Free deployment path**: [`render.yaml`](render.yaml) deploys the API, worker, and retention job as one Render free web service against Neon free Postgres, with [`ADR 0006`](docs/adr/0006-free-tier-single-process-deployment.md) recording the trade-offs. `ENABLE_EMBEDDED_WORKER` / `ENABLE_EMBEDDED_RETENTION` drive single-process mode; the container honours `$PORT`.
 
 ### CI / tooling reproducibility
 
@@ -46,11 +47,10 @@ Verified after the changes: `pytest` → 51 passed, `ruff check .` clean, `ruff 
 
 ## Remaining (external or credential-dependent)
 
-- [ ] **Provision the Fly app and dependencies.** Follow README → Deployment → First-time setup: `fly apps create feedstream`, attach Postgres, set `REDIS_URL` / `AIS_API_KEY` / `DEBUG_STATS_TOKEN`.
-- [ ] **Add the `FLY_API_TOKEN` repository secret** (`gh secret set FLY_API_TOKEN`). The repo currently has no Actions secrets, which is why every historical deploy failed at the Fly step.
-- [ ] **Run one successful deploy** (`gh workflow run deploy.yml`) and confirm `/healthz` returns 200 plus non-zero `feedstream_events_ingested_total`.
-- [ ] **Re-enable auto-deploy** by restoring the `push: branches: ["main"]` trigger in [`deploy.yml`](.github/workflows/deploy.yml).
-- [ ] **Restore the live links** (README status section, uptime badge, career drafts) and set the GitHub repo homepage URL once the deployment is up.
+- [ ] **Deploy the free profile.** Create a Neon project, then a Render Blueprint from this repo; paste `DATABASE_URL` and `AIS_API_KEY` when prompted. No card is required for either. Update `PUBLIC_BASE_URL` in [`render.yaml`](render.yaml) if Render assigns a suffixed subdomain.
+- [ ] **Confirm the deployed instance**: `/healthz` returns 200 after the ~1 minute cold start, `/events?limit=1` returns rows, and `/metrics` shows non-zero `feedstream_events_ingested_total` once the worker finishes its handshake.
+- [ ] **Optional, paid alternative**: provision Fly per README -> Deployment -> First-time setup and set `FLY_API_TOKEN`; the repo currently has no Actions secrets, which is why every historical Fly deploy failed.
+- [ ] **Restore the live links** (README status section, career drafts) and set the GitHub repo homepage URL once the deployment is up.
 - [ ] **Capture a real Grafana screenshot** during a live run, cropped to the dashboard (no browser chrome), and reference it from the README.
 - [ ] **Publish the blog post** ([`docs/blog/circuit-breaker-dedup-lessons.md`](docs/blog/circuit-breaker-dedup-lessons.md)) and link it from the README.
 - [ ] **Promote the project**: pin it on the GitHub profile, add it to CV and LinkedIn Featured.

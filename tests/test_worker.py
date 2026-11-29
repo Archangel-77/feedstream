@@ -257,3 +257,11 @@ async def test_circuit_breaker_counts_async_failures():
         await cb.acall(fail)
 
     assert cb.state == "OPEN"
+
+
+def test_parse_ais_message_skips_subscription_confirmation():
+    """The upstream sends a control message on connect; it is not an event."""
+    raw = json.dumps(
+        {"MessageType": "SubscriptionConfirmation", "Message": {"CompressionEnabled": True}}
+    )
+    assert parse_ais_message(raw) is None

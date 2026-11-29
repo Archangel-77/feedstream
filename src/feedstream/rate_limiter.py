@@ -25,10 +25,17 @@ def _rate_limit_storage_uri(redis_url: str) -> str:
 
 # Create rate limiter instance. Storage URI is derived from settings so that
 # production replicas share the same Redis backend.
+#
+# Redis is not a hard dependency: if the shared storage is unreachable, limits
+# fall back to per-process counters, and requests are allowed rather than
+# rejected with a 500. Losing enforcement degrades the service gracefully;
+# returning 500s on every request does not.
 limiter = Limiter(
     key_func=get_identifier,
     storage_uri=_rate_limit_storage_uri(settings.redis_url),
     default_limits=["1000/hour"],  # Default limit
+    in_memory_fallback_enabled=True,
+    swallow_errors=True,
 )
 
 

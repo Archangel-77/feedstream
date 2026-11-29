@@ -114,6 +114,13 @@ flowchart LR
 - Cursor pagination complexity vs stable performance at scale.
 - Simpler single worker process vs distributed consumer group complexity.
 
+## Deployment profiles
+
+- **Fly.io** ([`fly.toml`](fly.toml)): one process per role (`app`, `worker`, `retention`), each independently scalable and restartable. Requires a paid plan.
+- **Render free** ([`render.yaml`](render.yaml)): one process running all three via `ENABLE_EMBEDDED_WORKER` / `ENABLE_EMBEDDED_RETENTION`. The API remains stateless; the embedded worker and retention job share its event loop and shut down through the FastAPI lifespan.
+
+The embedded mode changes where the loop runs, not what it does: same `ingest_loop`, same dedup path, same metrics.
+
 ## Related Docs
 
 - ADRs: `docs/adr/`

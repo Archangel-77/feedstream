@@ -98,13 +98,19 @@ ais_circuit_breaker = CircuitBreaker()
 
 def _handle_signal() -> None:
     logger.info("Shutdown signal received, stopping worker...")
+    request_shutdown()
+
+
+def request_shutdown() -> None:
+    """Ask the ingest loop to stop (used by signal handlers and embedded mode)."""
     _shutdown.set()
 
 
-async def run() -> None:
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, _handle_signal)
+async def run(*, install_signal_handlers: bool = True) -> None:
+    if install_signal_handlers:
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            loop.add_signal_handler(sig, _handle_signal)
 
     start_metrics_server(port=settings.worker_metrics_port)
     set_worker_state("retrying")
@@ -198,6 +204,9 @@ def parse_ais_message(raw: str) -> dict | None:
         return None
 
     message_type = data.get("MessageType", "unknown")
+    if message_type == "SubscriptionConfirmation":
+        # Control message acknowledging the subscription; not an AIS event.
+        return None
     mmsi = str(data.get("MetaData", {}).get("MMSI", ""))
     time_utc = data.get("MetaData", {}).get("time_utc", "")
     dedup_key = f"{mmsi}:{message_type}:{time_utc}" if mmsi and time_utc else None

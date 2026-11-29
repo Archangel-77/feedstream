@@ -7,12 +7,15 @@
 
 ## Deployment status
 
-The service is **not currently deployed**. The Fly.io app that served the
-previous `feedstream.fly.dev` URL no longer exists, and the Deploy workflow is
-manual-only until the app and its `FLY_API_TOKEN` secret are recreated. The
-one-time setup is documented in [Deployment](#deployment).
+The service is **not currently deployed**. The Fly app that served the previous
+`feedstream.fly.dev` URL no longer exists, and the Fly Deploy workflow is
+manual-only until an app and its `FLY_API_TOKEN` secret are recreated.
 
-Everything here runs locally with Docker Compose — no hosted environment is
+A **zero-cost path is ready to deploy**: [`render.yaml`](render.yaml) runs the
+API, ingestion worker, and retention job on Render's free tier against Neon's
+free Postgres. See [Free deployment](#free-deployment-render--neon).
+
+Everything here also runs locally with Docker Compose - no hosted environment is
 required to run, test, or review the project.
 
 **Architecture Documentation:** [ARCHITECTURE.md](ARCHITECTURE.md)
@@ -180,6 +183,8 @@ All runtime configuration is loaded via [pydantic-settings](https://docs.pydanti
 | `DEBUG_STATS_TOKEN` | `local-dev-token` | Bearer-style token required to call `/debug/stats` |
 | `ENABLE_METRICS` | `true` | Expose the `/metrics` endpoint |
 | `ENABLE_DOCS` | `true` | Expose `/docs`, `/redoc`, and `/openapi.json` |
+| `ENABLE_EMBEDDED_WORKER` | `false` | Run the ingestion worker inside the API process (single-service hosts) |
+| `ENABLE_EMBEDDED_RETENTION` | `false` | Run the retention job inside the API process (single-service hosts) |
 | `WORKER_METRICS_PORT` | `9100` | Port the worker's Prometheus `/metrics` endpoint listens on |
 | `RETENTION_DAYS` | `30` | Events older than this are purged by the retention job |
 | `RETENTION_BATCH_SIZE` | `5000` | Maximum rows deleted per retention run |
@@ -730,13 +735,37 @@ Retention rules are configurable.
 
 # Deployment
 
-Deployment targets [Fly.io](https://fly.io) in the `ams` region. Configuration lives in [`fly.toml`](fly.toml); the production image is built from the repo's [`Dockerfile`](Dockerfile).
+Two deployment profiles are supported. Both run the same image; the difference is how many processes the platform gives you.
 
-The workflow and configuration are in place, but **the app is not currently provisioned** (the previous app was deleted, which is why its hostname no longer resolves). The [Deploy workflow](.github/workflows/deploy.yml) is manual (`workflow_dispatch`) until the app and credentials are recreated.
+| Profile | Cost | Processes | Config |
+| --- | --- | --- | --- |
+| Render free + Neon | $0, no card | API + worker + retention in one process | [`render.yaml`](render.yaml) |
+| Fly.io | paid (no free tier) | `app`, `worker`, `retention` separately | [`fly.toml`](fly.toml) |
+
+**Nothing is currently deployed** - the previous Fly app was deleted, which is why its hostname no longer resolves.
+
+## Free deployment (Render + Neon)
+
+Requires a free [Render](https://render.com) account and a free [Neon](https://neon.com) account. Neither needs a payment method.
+
+1. **Create the database (Neon).** New project -> copy the connection string. Rewrite it for SQLAlchemy's async driver:
+   `postgresql+asyncpg://USER:PASSWORD@HOST/DBNAME?ssl=require`
+   (asyncpg spells TLS `ssl`, not `sslmode`; URL-encode `@` as `%40` and `%` as `%25`).
+2. **Create the services (Render).** New -> *Blueprint* -> select this repo. Render reads [`render.yaml`](render.yaml), then asks for `DATABASE_URL` and `AIS_API_KEY`. It generates `DEBUG_STATS_TOKEN` and wires `REDIS_URL` to a free Key Value instance automatically.
+3. **Wait for the first build**, then open `https://<service>.onrender.com/healthz`. Update `PUBLIC_BASE_URL` in [`render.yaml`](render.yaml) if Render assigned a different subdomain.
+
+The blueprint sets `ENABLE_EMBEDDED_WORKER=true` and `ENABLE_EMBEDDED_RETENTION=true` so the ingestion loop and the row-purge job run inside the API process - free plans allow only one service.
+
+### What the free tier means for behaviour
+
+- **The service sleeps after 15 minutes without traffic.** The first request after that takes about a minute to wake, then ingestion resumes.
+- **Ingestion runs while the service is warm**, so the data you see is genuinely live rather than a stale import.
+- **Render's free Postgres expires after 30 days**, which is why the blueprint uses Neon instead. Render also allows one free Key Value instance, and its data is in-memory only - acceptable because it is only a cache.
+- **No keep-alive pinger is configured.** Keeping the service awake 24/7 would consume the whole 750 instance-hour monthly allowance and generate constant egress to Neon.
 
 ## Process layout
 
-Fly runs three processes from a single image:
+When deployed with `fly.toml`, Fly runs three processes from a single image:
 
 | Process | Command | Purpose |
 | --- | --- | --- |
@@ -746,7 +775,7 @@ Fly runs three processes from a single image:
 
 Each process scales and restarts independently. Only the `worker` writes events; `app` reads from Postgres and Redis. The worker's Prometheus endpoint listens on `WORKER_METRICS_PORT` (9100) and is deliberately not published publicly - Prometheus scrapes it over Fly's private network at `feedstream.internal:9100`.
 
-## First-time setup
+## First-time setup (Fly.io, paid)
 
 Before the Deploy workflow can succeed:
 
@@ -969,6 +998,7 @@ For the full component breakdown, reliability patterns, and trade-offs see:
   * [0003 — Idempotent ingestion with `dedup_key`](docs/adr/0003-idempotent-ingestion-with-dedup-key.md)
   * [0004 — Redis cache with TTL and write invalidation](docs/adr/0004-redis-cache-with-ttl-and-write-invalidation.md)
   * [0005 — Retry backoff and circuit breaker](docs/adr/0005-retry-backoff-and-circuit-breaker-for-upstream-resilience.md)
+  * [0006 — Free-tier single-process deployment](docs/adr/0006-free-tier-single-process-deployment.md)
 * Blog write-up: [Building a Resilient Real-Time Ingestion Service](docs/blog/circuit-breaker-dedup-lessons.md)
 
 ---

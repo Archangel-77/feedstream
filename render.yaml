@@ -1,0 +1,54 @@
+# Free-tier deployment profile (Render + Neon).
+#
+# Render's free web services allow a single process, so the API, the ingestion
+# worker, and the retention job all run in one container (ENABLE_EMBEDDED_*).
+# Postgres is NOT defined here: Render's free Postgres expires 30 days after
+# creation, so use Neon's permanent free plan and paste its connection string
+# when the Blueprint asks for DATABASE_URL.
+#
+# Free web services also spin down after 15 minutes without inbound traffic and
+# take about a minute to wake, so ingestion runs while the service is warm.
+services:
+  - type: web
+    name: feedstream
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /healthz
+    autoDeployTrigger: commit
+    maxShutdownDelaySeconds: 60
+    envVars:
+      - key: APP_ENV
+        value: production
+      # A public demo should expose its API docs.
+      - key: ENABLE_DOCS
+        value: "true"
+      - key: ENABLE_METRICS
+        value: "true"
+      - key: ENABLE_EMBEDDED_WORKER
+        value: "true"
+      - key: ENABLE_EMBEDDED_RETENTION
+        value: "true"
+      # Keep the free database small.
+      - key: RETENTION_DAYS
+        value: "7"
+      # Update this if Render assigns a suffixed subdomain.
+      - key: PUBLIC_BASE_URL
+        value: https://feedstream.onrender.com
+      - key: DATABASE_URL
+        sync: false
+      - key: AIS_API_KEY
+        sync: false
+      - key: DEBUG_STATS_TOKEN
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: feedstream-cache
+          property: connectionString
+
+  - type: keyvalue
+    name: feedstream-cache
+    plan: free
+    region: frankfurt
+    maxmemoryPolicy: allkeys-lru

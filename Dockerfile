@@ -14,4 +14,5 @@ RUN pip install --upgrade pip && pip install .
 
 EXPOSE 8080
 
-CMD ["uvicorn", "feedstream.main:app", "--host", "0.0.0.0", "--port", "8080"]
+# Render and similar PaaS providers inject PORT; Fly does not, so default to 8080.
+CMD ["sh", "-c", "uvicorn feedstream.main:app --host 0.0.0.0 --port ${PORT:-8080}"]

@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     debug_stats_token: str = "local-dev-token"
     enable_metrics: bool = True
     enable_docs: bool = True
+    # Free PaaS tiers give you a single process, so the worker and the
+    # retention job can optionally run inside the API process instead.
+    enable_embedded_worker: bool = False
+    enable_embedded_retention: bool = False
     worker_metrics_port: int = 9100
     retention_days: int = 30
     retention_batch_size: int = 5000

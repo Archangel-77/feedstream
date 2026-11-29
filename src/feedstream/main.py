@@ -1,7 +1,10 @@
+import asyncio
 import base64
 import logging
 import time
 import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Annotated, cast
 
@@ -12,6 +15,7 @@ from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from feedstream import worker as worker_module
 from feedstream.database import get_pool_stats, get_session
 from feedstream.logging_config import configure_logging
 from feedstream.models import Event
@@ -25,12 +29,37 @@ from feedstream.observability.metrics import (
 from feedstream.observability.tracing import new_trace_id, set_request_id
 from feedstream.rate_limiter import get_rate_limit, limiter, rate_limit_exceeded_handler
 from feedstream.redis_client import get_redis_client
+from feedstream.retention import retention_loop
 from feedstream.schemas import EventOut, PaginatedEventsResponse
 from feedstream.settings import settings
 
 logger = logging.getLogger(__name__)
 
 configure_logging(settings.log_level)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncGenerator[None, None]:
+    """Optionally run the worker and retention job in-process.
+
+    Free PaaS tiers usually allow a single process, so the ingestion loop and
+    the row-purge job can be embedded rather than deployed separately.
+    """
+    background: list[asyncio.Task] = []
+    if settings.enable_embedded_worker:
+        logger.info("Embedded worker enabled; ingesting in the API process")
+        background.append(asyncio.create_task(worker_module.run(install_signal_handlers=False)))
+    if settings.enable_embedded_retention:
+        logger.info("Embedded retention enabled; purging in the API process")
+        background.append(asyncio.create_task(retention_loop()))
+
+    try:
+        yield
+    finally:
+        worker_module.request_shutdown()
+        for task in background:
+            task.cancel()
+        await asyncio.gather(*background, return_exceptions=True)
 
 
 def build_openapi_config() -> dict:
@@ -49,6 +78,7 @@ app = FastAPI(
         "with advanced filtering, pagination, and caching"
     ),
     version="0.4.0",
+    lifespan=lifespan,
     **build_openapi_config(),
     servers=[{"url": settings.public_base_url}],
     openapi_tags=[
