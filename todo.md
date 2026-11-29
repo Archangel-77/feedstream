@@ -2,7 +2,7 @@
 
 Last updated 2026-11-29. The repository-side issues from the initial audit are resolved; what remains is external (requires Fly.io credentials, publishing accounts, or manual capture).
 
-Verified after the changes: `pytest` → 47 passed (80% coverage), `ruff check .` clean, `ruff format --check .` clean, `mypy src/` clean.
+Verified after the changes: `pytest` → 47 passed (80% coverage), `ruff check .` clean, `ruff format --check .` clean, `mypy src/` clean; CI on `main` is green for lint and both test legs (3.11, 3.13).
 
 ---
 
