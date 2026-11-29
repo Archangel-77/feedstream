@@ -1,7 +1,7 @@
 import base64
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -159,7 +159,7 @@ async def test_events_filter_by_event_type(client: AsyncClient, db_session: Asyn
 @pytest.mark.asyncio
 async def test_events_filter_by_time_range(client: AsyncClient, db_session: AsyncSession):
     """Test filtering events by time range."""
-    base_time = datetime.utcnow()
+    base_time = datetime.now(UTC).replace(tzinfo=None)
 
     # Insert events at different times
     await db_session.execute(
@@ -197,7 +197,7 @@ async def test_events_filter_by_time_range(client: AsyncClient, db_session: Asyn
 async def test_cursor_pagination(client: AsyncClient, db_session: AsyncSession):
     """Test cursor-based pagination."""
     # Insert multiple events with different timestamps
-    base_time = datetime.utcnow()
+    base_time = datetime.now(UTC).replace(tzinfo=None)
     event_ids = []
     for i in range(5):
         event_id = uuid.uuid4()
@@ -243,7 +243,7 @@ async def test_cursor_pagination(client: AsyncClient, db_session: AsyncSession):
 @pytest.mark.asyncio
 async def test_sort_order(client: AsyncClient, db_session: AsyncSession):
     """Test sorting functionality."""
-    base_time = datetime.utcnow()
+    base_time = datetime.now(UTC).replace(tzinfo=None)
 
     # Insert events at different times
     for i in range(3):

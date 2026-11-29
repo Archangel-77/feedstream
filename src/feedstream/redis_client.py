@@ -70,15 +70,15 @@ class RedisClient:
             return False
 
     async def delete_pattern(self, pattern: str) -> int:
-        """Delete keys matching pattern."""
+        """Delete keys matching pattern using SCAN (never blocks Redis)."""
         client = await self.connect()
         try:
-            keys = await client.keys(pattern)
-            if keys:
-                deleted = await client.delete(*keys)
-                observe_cache_invalidation(int(deleted or 0))
-                return int(deleted or 0)
-            return 0
+            deleted = 0
+            async for key in client.scan_iter(match=pattern, count=500):
+                deleted += int(await client.delete(key) or 0)
+            if deleted:
+                observe_cache_invalidation(deleted)
+            return deleted
         except redis.RedisError:
             return 0
 

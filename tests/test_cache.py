@@ -1,6 +1,6 @@
 import json
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
@@ -8,6 +8,8 @@ from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from feedstream.models import Event
+from feedstream.redis_client import RedisClient
+from feedstream.settings import settings
 from feedstream.worker import parse_ais_message, write_event
 
 
@@ -173,7 +175,7 @@ async def test_cache_with_pagination(
 ):
     """Test that paginated requests are cached separately."""
     # Insert test data with different timestamps
-    base_time = datetime.utcnow()
+    base_time = datetime.now(UTC).replace(tzinfo=None)
     for i in range(5):
         await db_session.execute(
             insert(Event).values(
@@ -209,3 +211,37 @@ async def test_cache_with_pagination(
     assert len(page1_events) == 2
     assert len(page2_events) == 2
     assert page1_events != page2_events  # Different pages should have different content
+
+
+class _ScanOnlyRedis:
+    """Fake Redis that only implements the SCAN-based deletion surface.
+
+    If delete_pattern regresses to KEYS, this object raises AttributeError.
+    """
+
+    def __init__(self, keys):
+        self.keys = list(keys)
+
+    async def scan_iter(self, match=None, count=None):
+        prefix = (match or "").rstrip("*")
+        for key in list(self.keys):
+            if key.startswith(prefix):
+                yield key
+
+    async def delete(self, key):
+        if key not in self.keys:
+            return 0
+        self.keys.remove(key)
+        return 1
+
+
+@pytest.mark.asyncio
+async def test_delete_pattern_scans_and_deletes_matches():
+    fake = _ScanOnlyRedis(["events:a", "events:b", "other:c"])
+    redis_client = RedisClient(settings)
+    redis_client._client = fake
+
+    deleted = await redis_client.delete_pattern("events:*")
+
+    assert deleted == 2
+    assert fake.keys == ["other:c"]

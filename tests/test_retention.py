@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import insert, select
@@ -11,7 +11,7 @@ from feedstream.retention import run_retention_once
 
 @pytest.mark.asyncio
 async def test_retention_deletes_old_events_only(db_session: AsyncSession):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old_time = now - timedelta(days=10)
     recent_time = now - timedelta(days=1)
 
@@ -48,7 +48,7 @@ async def test_retention_deletes_old_events_only(db_session: AsyncSession):
 
 @pytest.mark.asyncio
 async def test_retention_respects_batch_size(db_session: AsyncSession):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old_time = now - timedelta(days=30)
 
     for i in range(3):

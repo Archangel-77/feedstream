@@ -2,7 +2,7 @@ import base64
 import logging
 import time
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, cast
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
@@ -171,7 +171,7 @@ async def debug_stats(x_debug_token: str = Header(default="")) -> dict:
     observe_db_pool(pool_stats)
     redis_client = await get_redis_client()
     snapshot = metrics_snapshot(pool_stats, redis_client.get_cache_stats())
-    snapshot["timestamp"] = datetime.utcnow().isoformat()
+    snapshot["timestamp"] = datetime.now(UTC).isoformat()
     return snapshot
 
 
