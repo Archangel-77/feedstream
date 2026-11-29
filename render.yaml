@@ -29,6 +29,10 @@ services:
         value: "true"
       - key: ENABLE_EMBEDDED_RETENTION
         value: "true"
+      # Render has no pre-deploy hook on free services, so the container applies
+      # migrations before binding $PORT. Single instance, so no race.
+      - key: RUN_MIGRATIONS_ON_START
+        value: "true"
       # Keep the free database small.
       - key: RETENTION_DAYS
         value: "7"

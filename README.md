@@ -746,7 +746,7 @@ Two deployment profiles are supported. Both run the same image; the difference i
 
 ## Free deployment (Render + Neon)
 
-Requires a free [Render](https://render.com) account and a free [Neon](https://neon.com) account. Neither needs a payment method.
+Requires a free [Render](https://render.com) account and a free [Neon](https://neon.com) account. Neither needs a payment method. The full step-by-step, with expected outputs and failure triage, is in [docs/plans/free-launch-plan.md](docs/plans/free-launch-plan.md).
 
 1. **Create the database (Neon).** New project -> copy the connection string. Rewrite it for SQLAlchemy's async driver:
    `postgresql+asyncpg://USER:PASSWORD@HOST/DBNAME?ssl=require`
