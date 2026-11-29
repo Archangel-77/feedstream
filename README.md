@@ -176,6 +176,7 @@ All runtime configuration is loaded via [pydantic-settings](https://docs.pydanti
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis DSN (DB 0 for cache, DB 1 for rate-limit storage) |
 | `REDIS_SOCKET_TIMEOUT_SECONDS` | `1.0` | Connect/command timeout so a dead cache cannot stall requests |
 | `REDIS_FAILURE_COOLDOWN_SECONDS` | `30` | How long to bypass Redis after a failure before retrying |
+| `RATE_LIMIT_STORAGE_URI` | *(derived from `REDIS_URL`)* | Rate-limit backend; `memory://` on single-instance deployments avoids a blocking Redis call |
 | `AIS_API_KEY` | *(empty)* | API key for the upstream AIS WebSocket feed |
 | `AIS_OPEN_TIMEOUT_SECONDS` | `60` | WebSocket handshake timeout; the upstream handshake regularly takes 20-30s |
 | `APP_ENV` | `development` | `development` / `staging` / `production` |

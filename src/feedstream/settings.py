@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     # outage degrades to database reads instead of stalling writes.
     redis_socket_timeout_seconds: float = 1.0
     redis_failure_cooldown_seconds: int = 30
+    # Empty means "derive from REDIS_URL". Set to "memory://" on single-instance
+    # deployments so rate limiting never blocks the event loop on Redis.
+    rate_limit_storage_uri: str = ""
     ais_api_key: str = ""
     # The AIS upstream handshake can take 20-30s; the websockets default is 10s.
     ais_open_timeout_seconds: int = 60

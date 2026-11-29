@@ -84,3 +84,18 @@ async def test_limits_fail_open_when_storage_is_unreachable():
 
     assert response.status_code == 200
     assert response.json() == {"ok": True}
+
+
+def test_rate_limit_storage_defaults_to_redis_db_one():
+    from feedstream import rate_limiter as rate_limiter_module
+
+    assert rate_limiter_module._rate_limit_storage_uri("redis://host:6379/0") == (
+        "redis://host:6379/1"
+    )
+
+
+def test_rate_limit_storage_can_be_overridden(monkeypatch):
+    from feedstream import rate_limiter as rate_limiter_module
+
+    monkeypatch.setattr(rate_limiter_module.settings, "rate_limit_storage_uri", "memory://")
+    assert rate_limiter_module._rate_limit_storage_uri("redis://host:6379/0") == "memory://"

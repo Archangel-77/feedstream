@@ -265,3 +265,67 @@ def test_parse_ais_message_skips_subscription_confirmation():
         {"MessageType": "SubscriptionConfirmation", "Message": {"CompressionEnabled": True}}
     )
     assert parse_ais_message(raw) is None
+
+
+# --- failure backoff ---
+
+
+@pytest.mark.asyncio
+async def test_ingest_loop_backs_off_exponentially(monkeypatch):
+    """The upstream answers bursty reconnects with HTTP 429; do not hammer it."""
+    delays = []
+
+    async def failing():
+        raise RuntimeError("server rejected WebSocket connection: HTTP 429")
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+        if len(delays) == 3:
+            _shutdown.set()
+
+    monkeypatch.setattr(worker_module, "_connect_and_consume_with_retry", failing)
+    monkeypatch.setattr(worker_module, "_sleep_or_shutdown", fake_sleep)
+    _shutdown.clear()
+
+    await ingest_loop()
+
+    assert delays == [10.0, 20.0, 40.0]
+    _shutdown.clear()
+
+
+@pytest.mark.asyncio
+async def test_ingest_loop_resets_backoff_after_a_connection(monkeypatch):
+    delays = []
+    calls = {"n": 0}
+
+    async def flaky():
+        calls["n"] += 1
+        if calls["n"] <= 2:
+            raise RuntimeError("boom")
+        _shutdown.set()
+
+    async def fake_sleep(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(worker_module, "_connect_and_consume_with_retry", flaky)
+    monkeypatch.setattr(worker_module, "_sleep_or_shutdown", fake_sleep)
+    _shutdown.clear()
+
+    await ingest_loop()
+
+    assert delays == [10.0, 20.0]
+    _shutdown.clear()
+
+
+@pytest.mark.asyncio
+async def test_sleep_or_shutdown_returns_immediately_when_stopping():
+    _shutdown.set()
+
+    import time
+
+    started = time.perf_counter()
+    await worker_module._sleep_or_shutdown(30)
+    elapsed = time.perf_counter() - started
+
+    assert elapsed < 1
+    _shutdown.clear()

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import logging
 import signal
@@ -134,15 +135,37 @@ async def _connect_and_consume_with_retry() -> None:
     await _connect_and_consume()
 
 
+INITIAL_RETRY_DELAY_SECONDS = 10.0
+MAX_RETRY_DELAY_SECONDS = 300.0
+
+
+async def _sleep_or_shutdown(delay: float) -> None:
+    """Sleep, but wake immediately if shutdown is requested."""
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(_shutdown.wait(), timeout=delay)
+
+
 async def ingest_loop() -> None:
+    delay = INITIAL_RETRY_DELAY_SECONDS
     while not _shutdown.is_set():
         try:
             set_worker_state("retrying")
             await _connect_and_consume_with_retry()
         except Exception as exc:
             set_worker_state("disconnected")
-            logger.error("Ingestion error after retries: %s", exc)
-            await asyncio.sleep(10)
+            # The upstream rejects bursty reconnects with HTTP 429, so back off
+            # exponentially (capped) instead of hammering it every few seconds.
+            logger.error(
+                "Ingestion error: %s; retrying in %.0fs",
+                exc,
+                delay,
+                extra={"retry_delay_seconds": delay},
+            )
+            await _sleep_or_shutdown(delay)
+            delay = min(delay * 2, MAX_RETRY_DELAY_SECONDS)
+        else:
+            # Reached the upstream and the stream ended; start fresh next time.
+            delay = INITIAL_RETRY_DELAY_SECONDS
 
 
 async def _connect_and_consume() -> None:

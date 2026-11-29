@@ -14,8 +14,13 @@ def _rate_limit_storage_uri(redis_url: str) -> str:
     """Derive the rate-limit storage URI from the configured Redis URL (DB 1).
 
     Rate limits are stored in Redis database 1 so they are shared across API
-    replicas, while the response cache lives in DB 0.
+    replicas, while the response cache lives in DB 0. Set
+    RATE_LIMIT_STORAGE_URI=memory:// to keep limits in-process instead, which is
+    correct for single-instance deployments and avoids a blocking Redis call in
+    the event loop.
     """
+    if settings.rate_limit_storage_uri:
+        return settings.rate_limit_storage_uri
     base, _, _db = redis_url.rpartition("/")
     if base.startswith("redis"):
         return f"{base}/1"
@@ -36,6 +41,9 @@ limiter = Limiter(
     default_limits=["1000/hour"],  # Default limit
     in_memory_fallback_enabled=True,
     swallow_errors=True,
+    # limits' Redis client is synchronous and runs on the event loop, so an
+    # unreachable Redis would stall every request. Bound it hard.
+    storage_options={"socket_connect_timeout": 1, "socket_timeout": 1},  # type: ignore[dict-item]
 )
 
 

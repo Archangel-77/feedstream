@@ -35,9 +35,9 @@ services:
       # Keep the free database small.
       - key: RETENTION_DAYS
         value: "7"
-      # Update this if Render assigns a suffixed subdomain.
+      # Render assigned a suffixed subdomain because "feedstream" was taken.
       - key: PUBLIC_BASE_URL
-        value: https://feedstream.onrender.com
+        value: https://feedstream-wnoj.onrender.com
       - key: DATABASE_URL
         sync: false
       - key: AIS_API_KEY
@@ -49,6 +49,11 @@ services:
           type: keyvalue
           name: feedstream-cache
           property: connectionString
+      # One instance, so process-local rate limits are accurate and never block
+      # the event loop on a Redis round-trip (a blocking check stalled requests
+      # for 5-10s during the first deploy).
+      - key: RATE_LIMIT_STORAGE_URI
+        value: memory://
 
   - type: keyvalue
     name: feedstream-cache
