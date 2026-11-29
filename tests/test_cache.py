@@ -3,6 +3,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import redis.asyncio as redis
 from httpx import AsyncClient
 from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -245,3 +246,33 @@ async def test_delete_pattern_scans_and_deletes_matches():
 
     assert deleted == 2
     assert fake.keys == ["other:c"]
+
+
+class _FailingRedis:
+    """Fake Redis whose every operation raises, like an unreachable server."""
+
+    def __init__(self):
+        self.calls = 0
+
+    async def scan_iter(self, match=None, count=None):
+        self.calls += 1
+        raise redis.RedisError("connection refused")
+        yield  # pragma: no cover - keeps this an async generator
+
+
+@pytest.mark.asyncio
+async def test_redis_failure_opens_cooldown():
+    """A cache outage must not be paid on every request/insert."""
+    fake = _FailingRedis()
+    client = RedisClient(settings)
+    client._client = fake
+
+    assert await client.delete_pattern("events:*") == 0
+    assert fake.calls == 1
+    assert client._is_unavailable()
+
+    # During the cooldown the client short-circuits instead of timing out again.
+    assert await client.delete_pattern("events:*") == 0
+    assert await client.get("events:x") is None
+    assert await client.set("events:x", {"a": 1}) is False
+    assert fake.calls == 1

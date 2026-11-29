@@ -2,7 +2,7 @@
 
 Last updated 2026-11-29. The repository-side issues from the initial audit are resolved; what remains is external (requires Fly.io credentials, publishing accounts, or manual capture).
 
-Verified after the changes: `pytest` → 47 passed (80% coverage), `ruff check .` clean, `ruff format --check .` clean, `mypy src/` clean; CI on `main` is green for lint and both test legs (3.11, 3.13).
+Verified after the changes: `pytest` → 51 passed, `ruff check .` clean, `ruff format --check .` clean, `mypy src/` clean.
 
 ---
 
@@ -26,6 +26,14 @@ Verified after the changes: `pytest` → 47 passed (80% coverage), `ruff check .
 
 - [x] Timezone-aware timestamps (`datetime.now(UTC)`) in [`main.py`](src/feedstream/main.py) and [`retention.py`](src/feedstream/retention.py); tests use naive UTC explicitly for SQLite.
 - [x] `RedisClient.delete_pattern` uses `SCAN` instead of blocking `KEYS`, with a regression test in [`tests/test_cache.py`](tests/test_cache.py).
+- [x] **Worker could never connect to the AIS stream.** Live testing showed the upstream WebSocket handshake takes 19-31s, but `websockets.connect` defaults to a 10s `open_timeout`. The worker now passes `AIS_OPEN_TIMEOUT_SECONDS` (default 60), retries handshake timeouts with backoff, and routes the awaited handshake through `CircuitBreaker.acall` so real failures count.
+- [x] **Redis outage throttled ingestion ~150x.** Each insert awaited a doomed cache invalidation (~2s when Redis was unreachable). Added 1s connect/command timeouts plus a 30s failure cooldown that bypasses the cache entirely.
+
+### Live verification (2026-11-29, real upstream)
+
+- AIS API key valid: `SubscriptionConfirmation` received, real `PositionReport`/`StaticDataReport` events flowing.
+- Stream stable: 5,596 messages in 60s with the connection staying open.
+- End-to-end worker run against SQLite with Redis deliberately unavailable: **3,436 events stored in ~45s, 0 duplicate `dedup_key`s** (was 28 rows before the cooldown fix).
 
 ### Documentation
 

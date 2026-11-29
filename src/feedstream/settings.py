@@ -6,7 +6,13 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://feedstream:feedstream@localhost:5433/feedstream"
     redis_url: str = "redis://localhost:6379/0"
+    # Cache is optional: fail fast and then skip Redis for a cooldown, so an
+    # outage degrades to database reads instead of stalling writes.
+    redis_socket_timeout_seconds: float = 1.0
+    redis_failure_cooldown_seconds: int = 30
     ais_api_key: str = ""
+    # The AIS upstream handshake can take 20-30s; the websockets default is 10s.
+    ais_open_timeout_seconds: int = 60
     app_env: str = "development"
     log_level: str = "INFO"
     debug_stats_token: str = "local-dev-token"

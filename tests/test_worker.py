@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from feedstream import worker as worker_module
 from feedstream.models import Event
+from feedstream.settings import settings
 from feedstream.worker import (
     CircuitBreaker,
     _connect_and_consume_with_retry,
@@ -201,3 +202,58 @@ async def test_connect_and_consume_retries_on_connection_closed(monkeypatch):
     monkeypatch.setattr(worker_module, "_connect_and_consume", flaky_connect)
     await _connect_and_consume_with_retry()
     assert calls["n"] == 3
+
+
+# --- upstream handshake ---
+
+
+@pytest.mark.asyncio
+async def test_connect_uses_configured_open_timeout(monkeypatch):
+    """The AIS handshake regularly exceeds websockets' 10s default."""
+    captured = {}
+
+    def fake_connect(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs)
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(worker_module.websockets, "connect", fake_connect)
+    monkeypatch.setattr(worker_module, "ais_circuit_breaker", CircuitBreaker())
+
+    with pytest.raises(OSError, match="connection refused"):
+        await worker_module._connect_and_consume()
+
+    assert captured["url"] == worker_module.AIS_WS_URL
+    assert captured["open_timeout"] == settings.ais_open_timeout_seconds
+    assert captured["open_timeout"] >= 30
+
+
+@pytest.mark.asyncio
+async def test_connect_and_consume_retries_on_handshake_timeout(monkeypatch):
+    """Handshake timeouts are transient and must be retried, not just drops."""
+    calls = {"n": 0}
+
+    async def flaky_connect():
+        calls["n"] += 1
+        if calls["n"] < 2:
+            raise TimeoutError("timed out during opening handshake")
+
+    monkeypatch.setattr(worker_module, "_connect_and_consume", flaky_connect)
+    await _connect_and_consume_with_retry()
+    assert calls["n"] == 2
+
+
+@pytest.mark.asyncio
+async def test_circuit_breaker_counts_async_failures():
+    """Handshake failures happen inside ``acall``, so they must open the breaker."""
+    cb = CircuitBreaker(failure_threshold=2, timeout=60)
+
+    async def fail():
+        raise OSError("handshake timed out")
+
+    with pytest.raises(OSError):
+        await cb.acall(fail)
+    with pytest.raises(Exception, match="Circuit breaker is OPEN"):
+        await cb.acall(fail)
+
+    assert cb.state == "OPEN"

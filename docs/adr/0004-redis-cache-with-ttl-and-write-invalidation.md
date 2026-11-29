@@ -22,6 +22,12 @@ Use Redis query-result caching for selected read endpoints.
 - Pros: lower median/p95 latency, better resilience to read bursts.
 - Cons: invalidation complexity and occasional stale reads within TTL window.
 
+## Redis outage policy
+
+The cache must never take the service down. Connections and commands time out after `REDIS_SOCKET_TIMEOUT_SECONDS` (default 1s), and after one failure the client bypasses Redis for `REDIS_FAILURE_COOLDOWN_SECONDS` (default 30s), reading and writing straight to Postgres. Invalidation uses `SCAN`, not `KEYS`.
+
+Measured before this policy: an unreachable Redis added ~2s to every ingested event, dropping ingestion from ~76 events/s to ~0.5 because each write awaited a doomed invalidation.
+
 ## Follow-ups
 - Add cache hit ratio and invalidation count panels to Grafana.
 - Revisit selective invalidation strategy if key cardinality grows.

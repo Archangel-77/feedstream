@@ -171,7 +171,10 @@ All runtime configuration is loaded via [pydantic-settings](https://docs.pydanti
 | --- | --- | --- |
 | `DATABASE_URL` | `postgresql+asyncpg://feedstream:feedstream@localhost:5433/feedstream` | Async SQLAlchemy DSN |
 | `REDIS_URL` | `redis://localhost:6379/0` | Redis DSN (DB 0 for cache, DB 1 for rate-limit storage) |
+| `REDIS_SOCKET_TIMEOUT_SECONDS` | `1.0` | Connect/command timeout so a dead cache cannot stall requests |
+| `REDIS_FAILURE_COOLDOWN_SECONDS` | `30` | How long to bypass Redis after a failure before retrying |
 | `AIS_API_KEY` | *(empty)* | API key for the upstream AIS WebSocket feed |
+| `AIS_OPEN_TIMEOUT_SECONDS` | `60` | WebSocket handshake timeout; the upstream handshake regularly takes 20-30s |
 | `APP_ENV` | `development` | `development` / `staging` / `production` |
 | `LOG_LEVEL` | `INFO` | Application log level |
 | `DEBUG_STATS_TOKEN` | `local-dev-token` | Bearer-style token required to call `/debug/stats` |
@@ -202,6 +205,8 @@ Features include:
 * Operational metrics
 
 The worker operates independently from the API service, preventing ingestion failures from affecting user-facing endpoints.
+
+The upstream WebSocket handshake is slow (observed 19-31s from this machine), well past the `websockets` default of 10s. The worker therefore sets `open_timeout` from `AIS_OPEN_TIMEOUT_SECONDS` (default 60) and treats handshake timeouts like dropped connections: they are retried with backoff and counted by the circuit breaker. A bare connect would fail permanently.
 
 ---
 
@@ -485,6 +490,16 @@ This balances:
 * Performance
 * Data freshness
 * Operational simplicity
+
+## Redis outage behaviour
+
+The cache is not a hard dependency:
+
+* Socket connects and commands time out after `REDIS_SOCKET_TIMEOUT_SECONDS` (default 1s), so an unreachable Redis cannot stall a query or an ingest write.
+* After a failure, the client skips Redis for `REDIS_FAILURE_COOLDOWN_SECONDS` (default 30s) and serves straight from Postgres; the 5-minute TTL remains the consistency safety net.
+* Invalidation uses `SCAN`, never `KEYS`, so it cannot block the Redis event loop.
+
+Without these guards a dead Redis cost ~2s per ingested event (measured), throttling ingestion from ~76 events/s to ~0.5.
 
 ---
 

@@ -94,10 +94,12 @@ flowchart LR
 ## Reliability Patterns
 
 - Idempotency: unique `dedup_key` prevents duplicate writes.
-- Retry: exponential backoff with jitter for transient failures (`ConnectionClosed`).
-- Circuit breaker: guards connection establishment and opens for 60 s after repeated connect failures.
+- Retry: exponential backoff with jitter for dropped connections and handshake timeouts.
+- Circuit breaker: wraps the WebSocket handshake, so repeated connect failures open it for 60 s.
+- Handshake timeout: the upstream handshake takes 20-30s, so `open_timeout` is configurable (`AIS_OPEN_TIMEOUT_SECONDS`, default 60) instead of the 10s library default.
 - Graceful shutdown: `SIGTERM` stops consumption and the worker exits after the current message; each event is committed in its own transaction, so there is no partially applied batch.
 - Retention: scheduled cleanup controls table growth.
+- Cache isolation: Redis failures fail fast (1s timeout) and bypass the cache for a cooldown, so an outage degrades to Postgres reads instead of stalling writes.
 
 ## Security and Operations
 

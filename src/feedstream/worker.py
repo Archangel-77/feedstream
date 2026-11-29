@@ -41,15 +41,30 @@ class CircuitBreaker:
         self.last_failure_time: float | None = None
         self.state = "CLOSED"
 
-    def call(self, func, *args, **kwargs):
+    def _guard(self):
         if self.state == "OPEN":
             if self.last_failure_time and (time.time() - self.last_failure_time) > self.timeout:
                 self.state = "HALF_OPEN"
             else:
                 raise Exception("Circuit breaker is OPEN")
 
+    def call(self, func, *args, **kwargs):
+        self._guard()
         try:
             result = func(*args, **kwargs)
+            self._success()
+            return result
+        except Exception as exc:
+            self._failure()
+            if self.state == "OPEN":
+                raise Exception("Circuit breaker is OPEN") from None
+            raise exc
+
+    async def acall(self, func, *args, **kwargs):
+        """Await ``func`` through the breaker so real handshake failures count."""
+        self._guard()
+        try:
+            result = await func(*args, **kwargs)
             self._success()
             return result
         except Exception as exc:
@@ -105,11 +120,11 @@ async def run() -> None:
 @tenacity.retry(
     stop=tenacity.stop_after_attempt(10),
     wait=tenacity.wait_random_exponential(multiplier=1, max=60),
-    retry=tenacity.retry_if_exception_type(ConnectionClosed),
+    retry=tenacity.retry_if_exception_type((ConnectionClosed, OSError)),
     reraise=True,
 )
 async def _connect_and_consume_with_retry() -> None:
-    """Connect and consume, retrying on ConnectionClosed with backoff."""
+    """Connect and consume, retrying on drops and connection timeouts."""
     await _connect_and_consume()
 
 
@@ -134,10 +149,15 @@ async def _connect_and_consume() -> None:
 
     logger.info("Connecting to AIS stream at %s", AIS_WS_URL)
 
-    def connect_func():
-        return websockets.connect(AIS_WS_URL)
+    async def connect_func():
+        # The upstream handshake regularly takes 20-30s, well past the
+        # websockets default of 10s, so the timeout must be configurable.
+        return await websockets.connect(
+            AIS_WS_URL,
+            open_timeout=settings.ais_open_timeout_seconds,
+        )
 
-    ws = ais_circuit_breaker.call(connect_func)
+    ws = await ais_circuit_breaker.acall(connect_func)
     async with ws as ws_conn:
         set_worker_state("connected")
         await ws_conn.send(subscribe_msg)
