@@ -10,10 +10,11 @@ This file tracks the last non-code tasks needed to mark Week 6 complete.
 - [x] TODO/FIXME sweep completed.
 - [x] Blog draft added at `docs/blog/circuit-breaker-dedup-lessons.md`.
 - [x] Week 6 career rollout checklist added at `docs/career/week6-rollout-checklist.md`.
+- [x] Placeholder screenshots removed (`docs/images/`); no `No data` or error-page captures are shipped.
 
 ## External Deliverables (Manual)
 
-- [ ] Capture real Grafana dashboard screenshot and replace `docs/images/grafana-dashboard.png`.
+- [ ] Redeploy the service (see README -> Deployment -> First-time setup), capture a real Grafana dashboard screenshot, and add it to the README.
 - [ ] Publish blog post to Dev.to/Medium.
 - [ ] Add published blog URL to `README.md`.
 - [ ] Pin project on GitHub profile.

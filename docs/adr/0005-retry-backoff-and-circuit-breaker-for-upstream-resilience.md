@@ -13,6 +13,8 @@ Adopt layered resilience in the worker:
 - Circuit breaker that opens after repeated failures in a time window.
 - Graceful recovery path from open breaker to retry state.
 
+Implementation note: the breaker wraps `websockets.connect` only. Failures that occur while consuming an established stream are retried by the tenacity policy on `ConnectionClosed`; they do not increment the breaker's failure count. This keeps the breaker focused on "can we reach the upstream at all", which is the condition it is tuned for.
+
 ## Alternatives Considered
 - Tight loop reconnects: simple but can overload upstream and flood logs.
 - Fixed interval retries: predictable but slower recovery in some scenarios.

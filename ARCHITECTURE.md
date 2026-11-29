@@ -94,9 +94,9 @@ flowchart LR
 ## Reliability Patterns
 
 - Idempotency: unique `dedup_key` prevents duplicate writes.
-- Retry: exponential backoff with jitter for transient failures.
-- Circuit breaker: pauses ingestion after repeated upstream faults.
-- Graceful shutdown: worker flushes in-flight batch before exit.
+- Retry: exponential backoff with jitter for transient failures (`ConnectionClosed`).
+- Circuit breaker: guards connection establishment and opens for 60 s after repeated connect failures.
+- Graceful shutdown: `SIGTERM` stops consumption and the worker exits after the current message; each event is committed in its own transaction, so there is no partially applied batch.
 - Retention: scheduled cleanup controls table growth.
 
 ## Security and Operations

@@ -9,14 +9,14 @@ Create a repo named `<username>/<username>` and put this in its `README.md` to m
 
 Backend engineer focused on reliability, data ingestion, and observability.
 
-**Featured project: [feedstream](https://github.com/Archangel-77/feedstream)** — live at <https://feedstream.fly.dev>
+**Featured project: [feedstream](https://github.com/Archangel-77/feedstream)** — real-time AIS ingestion and query platform
 
 A production-grade, real-time maritime AIS ingestion platform:
 
 - **Ingestion** — resilient WebSocket worker with idempotent writes (deterministic `dedup_key` + `ON CONFLICT DO NOTHING`), exponential backoff, and a circuit breaker
 - **API** — FastAPI with filtering, cursor pagination, Redis caching (5-min TTL + write-side invalidation), and Redis-backed rate limiting
 - **Observability** — Prometheus metrics, a provisioned Grafana dashboard, and structured JSON logs with request correlation IDs
-- **Ops** — deployed to Fly.io, Alembic migrations, a scheduled retention job, and GitHub Actions CI/CD
+- **Ops** — deployment configured for Fly.io (app + worker + retention processes), Alembic migrations, a scheduled retention job, and GitHub Actions CI/CD
 
 Built with Python · FastAPI · PostgreSQL · Redis · Prometheus · Grafana · Docker
 ```

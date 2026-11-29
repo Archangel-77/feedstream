@@ -20,7 +20,13 @@ Use this checklist to complete final visibility and feedback tasks outside the r
 - [ ] Include 3 impact bullets:
 - Built resilient real-time ingestion with idempotent writes and circuit breaker.
 - Implemented cursor pagination + Redis caching for query performance.
-- Added Prometheus/Grafana observability and deployed live on Fly.io.
+- Added Prometheus/Grafana observability and a Fly.io deployment configuration (app + worker + retention processes).
+
+## 2b) Redeploy the hosted instance (blocking for any "live" link)
+
+- [ ] Recreate the Fly app and `FLY_API_TOKEN` per README -> Deployment -> First-time setup.
+- [ ] Confirm `/healthz` returns 200 and `/metrics` has non-zero ingestion counters.
+- [ ] Add the live URL back to `README.md` and re-enable auto-deploy on `main`.
 
 ## 4) LinkedIn update
 

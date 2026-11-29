@@ -4,15 +4,16 @@
 
 [![CI](https://github.com/Archangel-77/feedstream/actions/workflows/ci.yml/badge.svg)](https://github.com/Archangel-77/feedstream/actions/workflows/ci.yml)
 [![Deploy](https://github.com/Archangel-77/feedstream/actions/workflows/deploy.yml/badge.svg)](https://github.com/Archangel-77/feedstream/actions/workflows/deploy.yml)
-[![Uptime](https://img.shields.io/website?url=https%3A%2F%2Ffeedstream.fly.dev%2Fhealthz\&label=uptime)](https://feedstream.fly.dev)
 
-## Live Environment
+## Deployment status
 
-**Application:** [https://feedstream.fly.dev](https://feedstream.fly.dev)
+The service is **not currently deployed**. The Fly.io app that served the
+previous `feedstream.fly.dev` URL no longer exists, and the Deploy workflow is
+manual-only until the app and its `FLY_API_TOKEN` secret are recreated. The
+one-time setup is documented in [Deployment](#deployment).
 
-**Interactive API Documentation:** [https://feedstream.fly.dev/docs](https://feedstream.fly.dev/docs)
-
-**Health Endpoint:** [https://feedstream.fly.dev/healthz](https://feedstream.fly.dev/healthz)
+Everything here runs locally with Docker Compose — no hosted environment is
+required to run, test, or review the project.
 
 **Architecture Documentation:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -27,8 +28,8 @@ This project follows a six-week build plan (see [PLAN.md](PLAN.md)). Current pro
 | 2 | Worker hardening: dedup, retry/backoff, circuit breaker, graceful shutdown | ✅ |
 | 3 | Query API: filters, cursor pagination, Redis caching, rate limiting | ✅ |
 | 4 | Observability: Prometheus, Grafana, request tracing, `/debug/stats`, first ADR | ✅ |
-| 5 | Fly.io deployment, retention job, production secrets | ✅ |
-| 6 | Polish, ADRs, blog write-ups | 🔄 in progress |
+| 5 | Fly.io deployment, retention job, production secrets | ✅ config + retention complete; hosted deploy pending (see [Deployment status](#deployment-status)) |
+| 6 | Polish, ADRs, blog write-ups | ✅ in-repo work complete; external promotion tasks pending |
 
 ---
 
@@ -335,7 +336,7 @@ GET /events?source=ais&limit=100
 Real response shape:
 
 ```bash
-curl "https://feedstream.fly.dev/events?limit=1"
+curl "http://localhost:8000/events?limit=1"
 ```
 
 ```json
@@ -667,7 +668,7 @@ Retention rules are configurable.
 
 ## Backend
 
-* Python 3.10+
+* Python 3.11+ (tested on 3.11 and 3.13; the container image uses 3.13)
 * [FastAPI](https://fastapi.tiangolo.com/) (async)
 * [SQLAlchemy 2.x](https://docs.sqlalchemy.org/) with the async asyncpg driver
 * [Pydantic v2](https://docs.pydantic.dev/) and `pydantic-settings`
@@ -714,18 +715,41 @@ Retention rules are configurable.
 
 # Deployment
 
-The service is deployed to [Fly.io](https://fly.io) in the `ams` region. Configuration lives in [`fly.toml`](fly.toml); the production image is built from the repo's [`Dockerfile`](Dockerfile).
+Deployment targets [Fly.io](https://fly.io) in the `ams` region. Configuration lives in [`fly.toml`](fly.toml); the production image is built from the repo's [`Dockerfile`](Dockerfile).
+
+The workflow and configuration are in place, but **the app is not currently provisioned** (the previous app was deleted, which is why its hostname no longer resolves). The [Deploy workflow](.github/workflows/deploy.yml) is manual (`workflow_dispatch`) until the app and credentials are recreated.
 
 ## Process layout
 
-Fly runs two processes from a single image:
+Fly runs three processes from a single image:
 
 | Process | Command | Purpose |
 | --- | --- | --- |
 | `app` | `uvicorn feedstream.main:app --host 0.0.0.0 --port 8080` | Public FastAPI service |
+| `worker` | `python -m feedstream.worker` | AIS ingestion, dedup, cache invalidation |
 | `retention` | `python -m feedstream.retention` | Periodic row-purge job |
 
-The retention process is intentionally separate from `app` so it can be scaled and restarted independently.
+Each process scales and restarts independently. Only the `worker` writes events; `app` reads from Postgres and Redis. The worker's Prometheus endpoint listens on `WORKER_METRICS_PORT` (9100) and is deliberately not published publicly - Prometheus scrapes it over Fly's private network at `feedstream.internal:9100`.
+
+## First-time setup
+
+Before the Deploy workflow can succeed:
+
+```bash
+# 1. Provision the app and dependencies
+fly apps create feedstream
+fly postgres create --name feedstream-db
+fly postgres attach feedstream-db -a feedstream     # sets DATABASE_URL
+fly secrets set -a feedstream REDIS_URL=redis://... AIS_API_KEY=... DEBUG_STATS_TOKEN=...
+
+# 2. Store the deploy credential as a GitHub Actions secret
+gh secret set FLY_API_TOKEN --repo Archangel-77/feedstream
+
+# 3. Deploy
+gh workflow run deploy.yml
+```
+
+Once one deploy succeeds, restore automatic deploys by adding the `push: branches: ["main"]` trigger back to [`deploy.yml`](.github/workflows/deploy.yml).
 
 ## Health checks
 
@@ -733,15 +757,15 @@ Fly performs an HTTP check against `/healthz` every 10 seconds with a 2-second t
 
 ## Secrets
 
-Production secrets are managed with `fly secrets set` and injected as environment variables. Nothing sensitive is checked in. The full set of variables is documented in [Configuration](#configuration).
+Production secrets are managed with `fly secrets set` and injected as environment variables. Nothing sensitive is checked in. Required secrets: `DATABASE_URL`, `REDIS_URL`, `AIS_API_KEY`, `DEBUG_STATS_TOKEN`. The full set of variables is documented in [Configuration](#configuration).
 
 ## Migrations
 
-`alembic upgrade head` runs as part of the deploy workflow (`.github/workflows/deploy.yml`) before the new release is started, so the schema is always ahead of the running code.
+`alembic upgrade head` runs as the Fly `[deploy] release_command` in [`fly.toml`](fly.toml): Fly boots a one-off machine from the new image, runs the migration, and only promotes the release if it exits 0. The `DATABASE_URL` secret must be present.
 
 ## Observability in production
 
-* `/metrics` is exposed and scraped by an external Prometheus (hosted alongside the app on Fly).
+* The API serves `/metrics` on the public app; the worker serves `/metrics` on port 9100 over the private network.
 * Grafana dashboards are provisioned from `ops/grafana/dashboards/feedstream.json`.
 * Structured JSON logs are written to stdout and aggregated by Fly's log shipper.
 
@@ -812,6 +836,7 @@ Feedstream treats testing as a first-class feature. Every test file under `tests
 | `test_metrics.py` | `/metrics` output and Prometheus client wiring |
 | `test_tracing.py` | Request-ID propagation middleware |
 | `test_worker.py` | Ingestion function, dedup, retry, circuit breaker, graceful shutdown |
+| `test_worker_metrics.py` | Worker Prometheus endpoint serves `/metrics` and 404s other paths |
 | `test_retention.py` | Retention job deletes only expired rows, batch size honored |
 | `test_debug_stats.py` | `/debug/stats` token auth and payload shape |
 | `test_landing.py` | `/` landing page renders with correct links |
@@ -834,16 +859,14 @@ pytest --cov=feedstream --cov-report=term-missing
 
 # CI/CD
 
-Every push triggers automated validation.
+Every push triggers automated validation via [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
-Pipeline stages:
+1. Ruff lint (`ruff check`)
+2. Ruff format check (`ruff format --check`)
+3. MyPy type checking
+4. Pytest on Python 3.11 and 3.13
 
-1. Ruff linting
-2. MyPy type checking
-3. Pytest execution
-4. Deployment workflow
-
-This guarantees that broken code cannot be deployed accidentally.
+Deployment is a separate, manually triggered workflow ([`deploy.yml`](.github/workflows/deploy.yml)) until the hosting app is provisioned. Because lint and tests gate every push, a broken commit cannot become the deployed revision without failing CI first.
 
 ---
 
@@ -990,6 +1013,4 @@ Feedstream is the practical demonstration of that capability.
 
 MIT License
 
-See `LICENSE` for details.
-
-This version is substantially stronger for recruiters and hiring managers because it explains not only *what* the project does, but also *why each engineering decision exists* and *what problems it solves*.
+See [LICENSE.md](LICENSE.md) for details.
