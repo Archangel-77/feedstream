@@ -2,93 +2,78 @@
 
 Last updated 2026-11-29.
 
-**Status:** all in-repo work is complete — 55 tests, `ruff check`, `ruff format --check`, `mypy src/` and CI (lint + 3.11 + 3.13) are green on `main`. The project is **not deployed**; the only blocker is provisioning two free accounts.
+**Live:** <https://feedstream-wnoj.onrender.com> · [docs](https://feedstream-wnoj.onrender.com/docs) · [health](https://feedstream-wnoj.onrender.com/healthz) · [metrics](https://feedstream-wnoj.onrender.com/metrics)
 
-**Execution plan:** [docs/plans/free-launch-plan.md](docs/plans/free-launch-plan.md) — phases, commands, expected outputs, failure triage, rollback.
+**Status:** deployed and ingesting on Render's free tier (API + worker + retention in one process) with Postgres on Neon (Frankfurt). 60 tests, `ruff`, `mypy` and CI are green. Only optional, non-code work remains.
+
+**Execution plan:** [docs/plans/free-launch-plan.md](docs/plans/free-launch-plan.md)
 
 ---
 
-## P0 — Blocking (needs your accounts, ~15 min, no card)
+## Remaining (optional — no blockers)
 
-- [ ] **1. Create the database — Neon** (<https://neon.com>)
-  - Create a project in the region closest to the host (e.g. `aws-eu-central-1` for Frankfurt).
-  - Copy the **direct** (non-pooled) connection string, then rewrite it:
-    `postgresql+asyncpg://USER:PASSWORD@ep-xxxx.REGION.aws.neon.tech/neondb?ssl=require`
-  - Encode special characters (`@` -> `%40`, `%` -> `%25`).
-  - *Accept:* URL starts with `postgresql+asyncpg://` and ends with `?ssl=require`.
-
-- [ ] **2. Create the service — Render Blueprint** (<https://render.com>)
-  - **New +** -> **Blueprint** -> connect `Archangel-77/feedstream` (branch `main`).
-  - Paste `DATABASE_URL` (step 1) and `AIS_API_KEY` (local `.env`) when prompted; `DEBUG_STATS_TOKEN` and `REDIS_URL` are generated/wired automatically.
-  - *Accept:* service shows *Live* and the assigned hostname is known.
-
-- [ ] **3. Send me the deployed URL** (and note if Render appended a suffix to `feedstream`).
-
-## P1 — Immediately after deploy (I can run these, ~10 min)
-
-- [ ] **4. Verify the live instance** — `/healthz` 200 after the ~60s cold start, `/docs` 200, `/events?limit=1` returns rows within ~60s of waking, `/metrics` shows non-zero `feedstream_events_ingested_total`, dedup count equals distinct `dedup_key` count.
-- [ ] **5. Align config** — `PUBLIC_BASE_URL` in [`render.yaml`](render.yaml) if the subdomain was suffixed.
-- [ ] **6. Restore the live claims** — [README.md](README.md) "Deployment status", `docs/career/*.md` (4 files), `docs/career/week6-rollout-checklist.md`, and the GitHub repo homepage (`gh repo edit --homepage`).
-
-## P2 — Optional, no blockers
-
-- [ ] Capture a real Grafana screenshot during a live local run (cropped to the panels) and reference it from the README.
-- [ ] Publish [`docs/blog/circuit-breaker-dedup-lessons.md`](docs/blog/circuit-breaker-dedup-lessons.md) and link it from the README.
+- [ ] Capture a real Grafana screenshot during a live local run (Docker Compose), crop to the panels, add under `docs/images/`, reference from the README.
+- [ ] Publish [`docs/blog/circuit-breaker-dedup-lessons.md`](docs/blog/circuit-breaker-dedup-lessons.md) to Dev.to/Medium and link it from the README.
 - [ ] Pin the repo on the GitHub profile; add it to CV and LinkedIn Featured.
 - [ ] Get one external developer review and fold the findings back here.
-- [ ] Paid alternative (not required): provision Fly per README -> "First-time setup", set `FLY_API_TOKEN`, restore the `push` trigger in [`deploy.yml`](.github/workflows/deploy.yml).
+- [ ] **Rotate secrets**: the Neon password and the AIS key were pasted into the Render dashboard during the browser-driven setup and appeared in this session's local tool logs. Create a new aisstream key (disable the old one) and reset the Neon role password, then update the Render env vars.
+- [ ] Optional: install the Render GitHub App for this repo to enable auto-deploy on push (the Blueprint currently needs "Manual sync").
 
 ---
 
 ## Done
 
-### Deployment
+### Live deployment (2026-11-29)
 
-- [x] [`fly.toml`](fly.toml): added the missing `worker` process, `WORKER_METRICS_PORT`, `kill_signal`/`kill_timeout`, and `[deploy] release_command = "alembic upgrade head"`.
-- [x] [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml): manual-only, concurrency guard, fails loudly when `FLY_API_TOKEN` is unset.
-- [x] [`render.yaml`](render.yaml): zero-cost profile — one free web service running API + worker + retention, free Key Value, Neon for Postgres ([ADR 0006](docs/adr/0006-free-tier-single-process-deployment.md)).
-- [x] [Dockerfile](Dockerfile): honours `$PORT`, ships `alembic.ini` + `alembic/` (previously absent, so no deploy could migrate), and applies migrations when `RUN_MIGRATIONS_ON_START=true`.
+- [x] Neon project `feedstream` (AWS eu-central-1, PostgreSQL 18.7), direct non-pooled endpoint, all 4 Alembic migrations applied.
+- [x] Render Blueprint [`render.yaml`](render.yaml): free Docker web service + free Key Value, `DATABASE_URL`/`AIS_API_KEY` as prompted secrets, `DEBUG_STATS_TOKEN` generated.
+- [x] Verified live: `/healthz` 200 (~96ms warm), `/docs` 200, `/events` returns live AIS rows, `/metrics` shows `worker_state{state="connected"} 1` and non-zero ingestion counters, **6,972 rows with 0 duplicate `dedup_key`s**, ~59 events/s.
+- [x] GitHub repo description/topics set and homepage pointed at the live URL.
 
-### Code
+### Fixed because the first deploy exposed them
 
-- [x] Timezone-aware timestamps (`datetime.now(UTC)`); tests keep explicit naive UTC for SQLite.
-- [x] `RedisClient.delete_pattern` uses `SCAN` instead of blocking `KEYS` (regression test included).
-- [x] **Worker could never connect**: upstream handshake takes 19-31s vs the 10s `websockets` default. Now `AIS_OPEN_TIMEOUT_SECONDS` (default 60), handshake timeouts retried with backoff, and `CircuitBreaker.acall` counts real failures.
-- [x] **Redis outage throttled ingestion ~150x**: 1s socket timeouts + 30s failure cooldown; measured 28 -> 3,436 rows in the same window.
-- [x] **Redis outage 500'd every request**: rate limits fall back to in-process counters and fail open.
-- [x] Embedded worker/retention mode driven by the FastAPI lifespan (`ENABLE_EMBEDDED_*`), with `SubscriptionConfirmation` control messages no longer logged as rejected events.
+- [x] **Rate limiting blocked the event loop.** `limits` uses a synchronous Redis client, so `/healthz` and `/events` took 5-10s. Socket timeouts are now 1s and `RATE_LIMIT_STORAGE_URI=memory://` is used on the single-instance free profile.
+- [x] **Worker hammered a throttled upstream.** Retrying every 10s kept aisstream answering `HTTP 429`. `ingest_loop` now backs off exponentially (10s → 300s), resets after a successful connection, and wakes immediately on shutdown.
+- [x] **Image could not migrate.** `alembic.ini`/`alembic/` were never copied into the image; both are now included and `RUN_MIGRATIONS_ON_START` applies them before binding `$PORT` (Render has no pre-deploy hook).
+- [x] Render Blueprint validation: dropped `maxShutdownDelaySeconds` (unsupported on free) and added the required Key Value `ipAllowList`.
+
+### Ingestion correctness
+
+- [x] Upstream handshake takes 19-31s vs the 10s `websockets` default → `AIS_OPEN_TIMEOUT_SECONDS` (60), handshake timeouts retried, `CircuitBreaker.acall` counts real failures.
+- [x] Redis outage throttled ingestion ~150x → 1s socket timeouts + 30s failure cooldown (measured 28 → 3,436 rows in the same window).
+- [x] Timezone-aware timestamps; `SCAN` instead of `KEYS`; cached `SubscriptionConfirmation` control messages no longer logged as rejected events.
 
 ### CI / tooling
 
-- [x] CI split into `lint` (3.13) and `test` (3.11 + 3.13); Python 3.10 EOL runtime dropped; actions moved to Node 24 releases.
-- [x] Dependencies carry major-version upper bounds; `requires-python >=3.11`; Docker base aligned to `python:3.13-slim`.
-- [x] Pre-commit uses local `ruff`/`mypy` hooks (no version drift); `pytest-cov` added; pytest-asyncio loop scope set.
+- [x] CI split into `lint` (3.13) and `test` (3.11 + 3.13); Python 3.10 dropped; actions on Node 24 releases.
+- [x] Major-version upper bounds on dependencies; `requires-python >=3.11`; Docker base `python:3.13-slim`; local pre-commit hooks (no version drift).
 
 ### Documentation
 
-- [x] README rewritten where it was false: no dead uptime badge, honest "Deployment status", correct Week 5/6 rows, working `LICENSE.md` link, complete testing table, rewritten Deployment/CI sections, free-tier path documented.
-- [x] [ARCHITECTURE.md](ARCHITECTURE.md) + ADRs 0004/0005/0006 reflect real breaker scope, shutdown semantics, cache-outage policy, and deployment profiles.
-- [x] Removed unusable screenshots (a "No data" Grafana capture and an error-page Swagger shot); career drafts no longer claim a live deployment.
+- [x] README: honest deployment state, correct links, full testing table, free-tier and paid-tier deployment paths, measured numbers from the live run.
+- [x] [ARCHITECTURE.md](ARCHITECTURE.md) + ADRs 0004/0005/0006 reflect breaker scope, shutdown semantics, cache-outage policy, and the single-process deployment profile.
+- [x] Career drafts and the Week 6 checklist restored to the live URL; unusable screenshots removed.
 
 ---
 
-## Known limitations (by design, not defects)
+## Known limitations (by design)
 
 | Limitation | Consequence |
 | --- | --- |
-| Free instance sleeps after 15 min idle | ~60s cold start; ingestion only while warm |
-| 0.1 vCPU + Postgres round-trips on free tier | Throughput well below the ~76 events/s measured locally |
-| `RETENTION_DAYS=7` in `render.yaml` | Shorter history than the local default of 30 |
-| Free Key Value is in-memory | Cache lost on restart (it is only a cache) |
+| Free instance sleeps after 15 min idle | ~1 min cold start; ingestion runs while warm |
+| 0.1 vCPU + Neon round-trips | ~59 events/s observed, well below the ~76/s measured locally |
+| `RETENTION_DAYS=7` | Shorter history than the local default of 30 |
+| Free Key Value is in-memory | Cache lost on restart (cache only) |
 | No keep-alive pinger | Deliberate: 24/7 would consume all 750 monthly instance-hours |
-| Coverage ~80% | Thin spots: `retention_loop`, worker signal path, embedded mode against hosted Postgres |
+| Blueprint needs manual sync | No Render GitHub App installed, so pushes do not auto-deploy |
+| Coverage ~80% | Thin spots: `retention_loop`, worker signal path |
 
 ## Verification snapshot
 
 ```
-pytest                    55 passed
+pytest                    60 passed
 ruff check .              All checks passed
 ruff format --check .     54 files already formatted
 mypy src/                 Success: no issues found in 15 source files
-GitHub Actions CI         success (lint, test 3.11, test 3.13)
+Live                      healthz 200 · docs 200 · events 200 · ingest connected
 ```

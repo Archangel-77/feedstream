@@ -1,5 +1,7 @@
 # Free launch plan
 
+**Status: executed on 2026-11-29.** Live at <https://feedstream-wnoj.onrender.com> (Render free web service, Neon Postgres, Frankfurt). Phases 1-4 below are complete; phase 5 is optional.
+
 Goal: a public, $0, no-card instance that a reviewer can open, query, and read the docs from - without changing the architecture claims in the repo.
 
 - **Owner of phases 1-2:** repository owner (account creation cannot be delegated).
@@ -92,12 +94,12 @@ Expected: `healthz 200`, `docs 200`, a non-zero `total_count` within ~60s of the
 
 ## Phase 4 - Make the repo truthful again (~5 min, I can do)
 
-- [ ] `README.md` -> "Deployment status": replace "not currently deployed" with the live URL; add `/docs` and `/healthz` links.
-- [ ] `render.yaml` -> `PUBLIC_BASE_URL` if Render assigned a suffix.
-- [ ] `docs/career/cv-bullets.md`, `feedback-request.md`, `github-profile-readme.md`, `linkedin-post.md` -> restore the live URL wording.
-- [ ] `docs/career/week6-rollout-checklist.md` -> tick the redeploy item.
-- [ ] GitHub repo homepage: `gh repo edit Archangel-77/feedstream --homepage <url>`.
-- [ ] `todo.md` -> move completed items to "Done".
+- [x] `README.md` -> "Deployment status": live URL, `/docs`, `/healthz`, `/metrics`.
+- [x] `render.yaml` -> `PUBLIC_BASE_URL` set to the assigned subdomain (`feedstream-wnoj`).
+- [x] `docs/career/cv-bullets.md`, `feedback-request.md`, `github-profile-readme.md`, `linkedin-post.md` -> live URL restored.
+- [x] `docs/career/week6-rollout-checklist.md` -> hosted-instance items ticked.
+- [x] GitHub repo homepage set to the live URL.
+- [x] `todo.md` -> completed items moved to "Done".
 
 ---
 

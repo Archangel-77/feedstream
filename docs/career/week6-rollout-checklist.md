@@ -22,11 +22,11 @@ Use this checklist to complete final visibility and feedback tasks outside the r
 - Implemented cursor pagination + Redis caching for query performance.
 - Added Prometheus/Grafana observability and a Fly.io deployment configuration (app + worker + retention processes).
 
-## 2b) Redeploy the hosted instance (blocking for any "live" link)
+## 2b) Hosted instance
 
-- [ ] Recreate the Fly app and `FLY_API_TOKEN` per README -> Deployment -> First-time setup.
-- [ ] Confirm `/healthz` returns 200 and `/metrics` has non-zero ingestion counters.
-- [ ] Add the live URL back to `README.md` and re-enable auto-deploy on `main`.
+- [x] Recreate the free hosted stack (Render + Neon) per README -> Free deployment.
+- [x] Confirm `/healthz` returns 200 and `/metrics` shows non-zero ingestion counters.
+- [x] Add the live URL to `README.md`.
 
 ## 4) LinkedIn update
 

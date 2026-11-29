@@ -9,7 +9,7 @@ Create a repo named `<username>/<username>` and put this in its `README.md` to m
 
 Backend engineer focused on reliability, data ingestion, and observability.
 
-**Featured project: [feedstream](https://github.com/Archangel-77/feedstream)** — real-time AIS ingestion and query platform
+**Featured project: [feedstream](https://github.com/Archangel-77/feedstream)** — real-time AIS ingestion and query platform, live at <https://feedstream-wnoj.onrender.com>
 
 A production-grade, real-time maritime AIS ingestion platform:
 

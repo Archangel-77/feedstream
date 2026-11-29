@@ -7,16 +7,11 @@
 
 ## Deployment status
 
-The service is **not currently deployed**. The Fly app that served the previous
-`feedstream.fly.dev` URL no longer exists, and the Fly Deploy workflow is
-manual-only until an app and its `FLY_API_TOKEN` secret are recreated.
+**Live:** <https://feedstream-wnoj.onrender.com> · [docs](https://feedstream-wnoj.onrender.com/docs) · [health](https://feedstream-wnoj.onrender.com/healthz) · [metrics](https://feedstream-wnoj.onrender.com/metrics)
 
-A **zero-cost path is ready to deploy**: [`render.yaml`](render.yaml) runs the
-API, ingestion worker, and retention job on Render's free tier against Neon's
-free Postgres. See [Free deployment](#free-deployment-render--neon).
+Hosted on Render's free tier — the API, ingestion worker, and retention job run in one process — with Postgres on Neon (Frankfurt). Ingestion is live AIS data, not a seed set; the instance sleeps after 15 minutes without traffic, so the first request after idle takes about a minute. See [Free deployment](#free-deployment-render--neon) and [ADR 0006](docs/adr/0006-free-tier-single-process-deployment.md) for the trade-offs.
 
-Everything here also runs locally with Docker Compose - no hosted environment is
-required to run, test, or review the project.
+Everything here also runs locally with Docker Compose — no hosted environment is required to run, test, or review the project.
 
 **Architecture Documentation:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
@@ -740,10 +735,10 @@ Two deployment profiles are supported. Both run the same image; the difference i
 
 | Profile | Cost | Processes | Config |
 | --- | --- | --- | --- |
-| Render free + Neon | $0, no card | API + worker + retention in one process | [`render.yaml`](render.yaml) |
+| Render free + Neon | $0, no card | API + worker + retention in one process | [`render.yaml`](render.yaml) — **deployed** |
 | Fly.io | paid (no free tier) | `app`, `worker`, `retention` separately | [`fly.toml`](fly.toml) |
 
-**Nothing is currently deployed** - the previous Fly app was deleted, which is why its hostname no longer resolves.
+**Deployed live** at <https://feedstream-wnoj.onrender.com>. The Fly.io configuration remains as the paid, multi-process profile.
 
 ## Free deployment (Render + Neon)
 

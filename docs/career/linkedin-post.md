@@ -2,7 +2,7 @@
 
 ## Short version
 
-I built a real-time backend platform for maritime AIS vessel tracking — ingestion, storage, querying, and observability.
+I built a real-time backend platform for maritime AIS vessel tracking, and it's live: <https://feedstream-wnoj.onrender.com>
 
 The interesting part wasn't reading a stream and writing rows — it was behaving correctly when things go wrong:
 
@@ -11,7 +11,7 @@ The interesting part wasn't reading a stream and writing rows — it was behavin
 - Cursor pagination and Redis caching (with write-side invalidation) keep queries fast under load.
 - Prometheus + Grafana make all of it visible.
 
-Built with Python, FastAPI, PostgreSQL, Redis, Prometheus, Grafana, Docker. Deployment configured for Fly.io with CI/CD and a data retention job.
+Built with Python, FastAPI, PostgreSQL, Redis, Prometheus, Grafana, Docker. Deployed on Render with Postgres on Neon, Alembic migrations, a data retention job, and CI that gates every push.
 
 #python #backend #fastapi #postgresql #redis #observability #devops
 
