@@ -1,8 +1,18 @@
 app = "feedstream"
 primary_region = "ams"
 
+# The worker stops on SIGTERM and exits after the current message, so give it
+# room to finish rather than being killed mid-write.
+kill_signal = "SIGTERM"
+kill_timeout = 30
+
 [build]
   dockerfile = "Dockerfile"
+
+[deploy]
+  # Runs in a one-off machine before the release is promoted, so the schema is
+  # always ahead of the code. Requires the DATABASE_URL secret.
+  release_command = "alembic upgrade head"
 
 [env]
   APP_ENV = "production"
@@ -14,6 +24,7 @@ primary_region = "ams"
   RETENTION_INTERVAL_MINUTES = "1440"
   PUBLIC_BASE_URL = "https://feedstream.fly.dev"
   GITHUB_REPO_URL = "https://github.com/Archangel-77/feedstream"
+  WORKER_METRICS_PORT = "9100"
 
 [[services]]
   processes = ["app"]
@@ -38,4 +49,9 @@ primary_region = "ams"
 
 [processes]
   app = "uvicorn feedstream.main:app --host 0.0.0.0 --port 8080"
+  worker = "python -m feedstream.worker"
   retention = "python -m feedstream.retention"
+
+# The worker exposes /metrics on WORKER_METRICS_PORT. It is deliberately not
+# published publicly: Prometheus scrapes it over the private 6PN network at
+# feedstream.internal:9100 (no [[services]] block needed for that).

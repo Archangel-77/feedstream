@@ -1,9 +1,14 @@
 name: Deploy
 
+# Manual only until the Fly app and FLY_API_TOKEN secret exist again; see the
+# README "Deployment status" section. Add `push: branches: ["main"]` back once
+# a deploy has succeeded.
 on:
-  push:
-    branches: ["main"]
   workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
   deploy:
@@ -11,9 +16,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify Fly credentials
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::FLY_API_TOKEN secret is not set. Run: gh secret set FLY_API_TOKEN --repo ${{ github.repository }}"
+            exit 1
+          fi
+
       - uses: superfly/flyctl-actions/setup-flyctl@master
 
       - name: Deploy to Fly.io
+        # fly.toml's [deploy] release_command runs `alembic upgrade head`.
         run: flyctl deploy --remote-only
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
