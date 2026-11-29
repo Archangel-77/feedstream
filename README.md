@@ -999,7 +999,7 @@ For the full component breakdown, reliability patterns, and trade-offs see:
   * [0004 — Redis cache with TTL and write invalidation](docs/adr/0004-redis-cache-with-ttl-and-write-invalidation.md)
   * [0005 — Retry backoff and circuit breaker](docs/adr/0005-retry-backoff-and-circuit-breaker-for-upstream-resilience.md)
   * [0006 — Free-tier single-process deployment](docs/adr/0006-free-tier-single-process-deployment.md)
-* Blog write-up: [Building a Resilient Real-Time Ingestion Service](docs/blog/circuit-breaker-dedup-lessons.md)
+* Blog write-up: [Three bugs that only appeared in production](docs/blog/devto-post.md) ([publishing checklist](docs/blog/publish.md))
 
 ---
 
