@@ -1,0 +1,26 @@
+name: Deploy (Render)
+
+# Render's GitHub integration is not installed for this repo, so pushes never
+# reach it even though the service is set to "deploy on commit". Trigger the
+# deploy hook instead, and only after CI passes.
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
+    branches: [main]
+
+jobs:
+  deploy:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Render deploy
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "::error::RENDER_DEPLOY_HOOK secret is not set"
+            exit 1
+          fi
+          curl -fsS -X POST "$HOOK" > /dev/null
+          echo "Deploy triggered for ${GITHUB_SHA}"

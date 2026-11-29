@@ -12,12 +12,10 @@ Last updated 2026-11-29.
 
 ## Remaining (optional — no blockers)
 
-- [ ] Capture a real Grafana screenshot during a live local run (Docker Compose), crop to the panels, add under `docs/images/`, reference from the README.
+- [ ] **Remaining:** capture a real Grafana screenshot during a live local run (Docker Compose), crop to the panels, add under `docs/images/`, reference from the README.
 - [ ] Publish [`docs/blog/circuit-breaker-dedup-lessons.md`](docs/blog/circuit-breaker-dedup-lessons.md) to Dev.to/Medium and link it from the README.
 - [ ] Pin the repo on the GitHub profile; add it to CV and LinkedIn Featured.
 - [ ] Get one external developer review and fold the findings back here.
-- [ ] **Rotate secrets**: the Neon password and the AIS key were pasted into the Render dashboard during the browser-driven setup and appeared in this session's local tool logs. Create a new aisstream key (disable the old one) and reset the Neon role password, then update the Render env vars.
-- [ ] Optional: install the Render GitHub App for this repo to enable auto-deploy on push (the Blueprint currently needs "Manual sync").
 
 ---
 
@@ -29,6 +27,9 @@ Last updated 2026-11-29.
 - [x] Render Blueprint [`render.yaml`](render.yaml): free Docker web service + free Key Value, `DATABASE_URL`/`AIS_API_KEY` as prompted secrets, `DEBUG_STATS_TOKEN` generated.
 - [x] Verified live: `/healthz` 200 (~96ms warm), `/docs` 200, `/events` returns live AIS rows, `/metrics` shows `worker_state{state="connected"} 1` and non-zero ingestion counters, **6,972 rows with 0 duplicate `dedup_key`s**, ~59 events/s.
 - [x] GitHub repo description/topics set and homepage pointed at the live URL.
+- [x] **Secrets rotated**: Neon role password reset and applied to Render; AIS key rotated to a new key with the two superseded keys disabled.
+- [x] **Auto-deploy**: `.github/workflows/deploy-render.yml` POSTs Render's deploy hook only after CI succeeds (`RENDER_DEPLOY_HOOK` secret).
+- [x] Measured live: `healthz` ~96 ms warm, ~59-75 events/s, dedup verified with zero duplicates.
 
 ### Fixed because the first deploy exposed them
 
@@ -65,7 +66,7 @@ Last updated 2026-11-29.
 | `RETENTION_DAYS=7` | Shorter history than the local default of 30 |
 | Free Key Value is in-memory | Cache lost on restart (cache only) |
 | No keep-alive pinger | Deliberate: 24/7 would consume all 750 monthly instance-hours |
-| Blueprint needs manual sync | No Render GitHub App installed, so pushes do not auto-deploy |
+| Blueprint needs manual sync for config changes | App code auto-deploys via the Render deploy hook after CI; env/blueprint changes still need "Manual sync" |
 | Coverage ~80% | Thin spots: `retention_loop`, worker signal path |
 
 ## Verification snapshot

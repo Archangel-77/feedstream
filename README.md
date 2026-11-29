@@ -928,7 +928,7 @@ Every push triggers automated validation via [`.github/workflows/ci.yml`](.githu
 3. MyPy type checking
 4. Pytest on Python 3.11 and 3.13
 
-Deployment is a separate, manually triggered workflow ([`deploy.yml`](.github/workflows/deploy.yml)) until the hosting app is provisioned. Because lint and tests gate every push, a broken commit cannot become the deployed revision without failing CI first.
+Deployment: when CI succeeds on `main`, [`.github/workflows/deploy-render.yml`](.github/workflows/deploy-render.yml) POSTs the Render deploy hook (stored as the `RENDER_DEPLOY_HOOK` secret), so a commit is only deployed after lint and tests pass. The Fly.io workflow ([`deploy.yml`](.github/workflows/deploy.yml)) stays manual and is only used for the paid profile.
 
 ---
 
