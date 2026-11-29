@@ -3,7 +3,7 @@
 > Production-grade real-time AIS maritime data ingestion, storage, querying, caching, and observability platform.
 
 [![CI](https://github.com/Archangel-77/feedstream/actions/workflows/ci.yml/badge.svg)](https://github.com/Archangel-77/feedstream/actions/workflows/ci.yml)
-[![Deploy](https://github.com/Archangel-77/feedstream/actions/workflows/deploy.yml/badge.svg)](https://github.com/Archangel-77/feedstream/actions/workflows/deploy.yml)
+[![Deploy](https://github.com/Archangel-77/feedstream/actions/workflows/deploy-render.yml/badge.svg)](https://github.com/Archangel-77/feedstream/actions/workflows/deploy-render.yml)
 
 ## Deployment status
 
@@ -26,8 +26,8 @@ This project follows a six-week build plan (see [PLAN.md](PLAN.md)). Current pro
 | 2 | Worker hardening: dedup, retry/backoff, circuit breaker, graceful shutdown | ✅ |
 | 3 | Query API: filters, cursor pagination, Redis caching, rate limiting | ✅ |
 | 4 | Observability: Prometheus, Grafana, request tracing, `/debug/stats`, first ADR | ✅ |
-| 5 | Fly.io deployment, retention job, production secrets | ✅ config + retention complete; hosted deploy pending (see [Deployment status](#deployment-status)) |
-| 6 | Polish, ADRs, blog write-ups | ✅ in-repo work complete; external promotion tasks pending |
+| 5 | Deployment, retention job, production secrets | ✅ deployed on Render + Neon (free tier); configuration for both profiles |
+| 6 | Polish, ADRs, blog write-ups | ✅ README, ARCHITECTURE, 6 ADRs, dashboard screenshot, blog article drafted; external publishing pending |
 
 ---
 
@@ -163,7 +163,7 @@ Once running, the service is available at:
 
 # Configuration
 
-All runtime configuration is loaded via [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) from environment variables (or a local `.env` file in development). Production secrets are injected through the Fly.io secret store — never committed.
+All runtime configuration is loaded via [pydantic-settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/) from environment variables (or a local `.env` file in development). Production secrets are injected by the platform - the Render dashboard for the free profile, `fly secrets` for the paid one - and are never committed.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -181,6 +181,7 @@ All runtime configuration is loaded via [pydantic-settings](https://docs.pydanti
 | `ENABLE_DOCS` | `true` | Expose `/docs`, `/redoc`, and `/openapi.json` |
 | `ENABLE_EMBEDDED_WORKER` | `false` | Run the ingestion worker inside the API process (single-service hosts) |
 | `ENABLE_EMBEDDED_RETENTION` | `false` | Run the retention job inside the API process (single-service hosts) |
+| `RUN_MIGRATIONS_ON_START` | `false` | Apply migrations before binding the port, for platforms without a pre-deploy hook |
 | `WORKER_METRICS_PORT` | `9100` | Port the worker's Prometheus `/metrics` endpoint listens on |
 | `RETENTION_DAYS` | `30` | Events older than this are purged by the retention job |
 | `RETENTION_BATCH_SIZE` | `5000` | Maximum rows deleted per retention run |
@@ -244,21 +245,25 @@ The ingestion worker includes:
 
 ### Exponential Backoff
 
-Reconnect attempts gradually increase delay between retries.
+Retries start at 10 s and double to a 300 s ceiling. The delay resets after a connection succeeds, and the sleep wakes immediately on shutdown.
 
 Benefits:
 
 * Prevents retry storms
-* Reduces upstream pressure
+* Reduces upstream pressure (the upstream answers bursty reconnects with `HTTP 429`)
 * Improves system stability
 
 ### Jitter
 
 Randomized retry delays prevent synchronized reconnect behavior.
 
+### Handshake Timeout
+
+The upstream handshake takes 19-31 s, so the client sets `open_timeout` explicitly (`AIS_OPEN_TIMEOUT_SECONDS`, default 60). With the library default of 10 s, every connection attempt failed before the upgrade completed - and the retry policy did not match timeouts, so the failure was silent.
+
 ### Circuit Breaker
 
-Repeated upstream failures trigger a temporary pause period before additional connection attempts are made.
+Repeated connection failures open the breaker for 60 s before another attempt. The breaker wraps the awaited handshake (`acall`), so a timeout counts as a failure; wrapping a coroutine-returning function marked every attempt as a success.
 
 Benefits:
 
@@ -702,12 +707,12 @@ Retention rules are configurable.
 
 ## Storage
 
-* PostgreSQL 16 (Alembic-managed schema, `ON CONFLICT (dedup_key) DO NOTHING` for idempotency)
-* Redis 7 (response cache with TTL, plus DB 1 for rate-limit storage)
+* PostgreSQL 16 locally, 18 on Neon (Alembic-managed schema, `ON CONFLICT (dedup_key) DO NOTHING` for idempotency)
+* Redis 7 locally / Valkey 8 on Render Key Value (response cache with TTL; rate-limit storage is configurable)
 
 ## API and Resilience
 
-* [`slowapi`](https://github.com/laurentS/slowapi) for Redis-backed per-endpoint rate limiting
+* [`slowapi`](https://github.com/laurentS/slowapi) for per-endpoint rate limiting (Redis or in-process, see `RATE_LIMIT_STORAGE_URI`)
 * Cursor-based pagination over `(received_at, id)` for stable ordering
 
 ## Observability
@@ -720,7 +725,9 @@ Retention rules are configurable.
 ## Infrastructure
 
 * Docker + Docker Compose for local Postgres, Redis, Prometheus, and Grafana
-* [Fly.io](https://fly.io) for production hosting (two processes: `app` and `retention`)
+* [Render](https://render.com) free web service + [Neon](https://neon.com) for the public demo: one process running `app`, `worker`, and `retention` together
+* [Fly.io](https://fly.io) configuration for the paid profile (three processes: `app`, `worker`, `retention`)
+* GitHub Actions: CI on every push, deploy after CI via the Render deploy hook
 
 ## Tooling
 
@@ -752,7 +759,7 @@ Requires a free [Render](https://render.com) account and a free [Neon](https://n
    `postgresql+asyncpg://USER:PASSWORD@HOST/DBNAME?ssl=require`
    (asyncpg spells TLS `ssl`, not `sslmode`; URL-encode `@` as `%40` and `%` as `%25`).
 2. **Create the services (Render).** New -> *Blueprint* -> select this repo. Render reads [`render.yaml`](render.yaml), then asks for `DATABASE_URL` and `AIS_API_KEY`. It generates `DEBUG_STATS_TOKEN` and wires `REDIS_URL` to a free Key Value instance automatically.
-3. **Wait for the first build**, then open `https://<service>.onrender.com/healthz`. Update `PUBLIC_BASE_URL` in [`render.yaml`](render.yaml) if Render assigned a different subdomain.
+3. **Wait for the first build**, then open the assigned URL (this deployment is at <https://feedstream-wnoj.onrender.com/healthz>). Update `PUBLIC_BASE_URL` in [`render.yaml`](render.yaml) if Render assigns a different subdomain, and push so the blueprint re-syncs.
 
 The blueprint sets `ENABLE_EMBEDDED_WORKER=true` and `ENABLE_EMBEDDED_RETENTION=true` so the ingestion loop and the row-purge job run inside the API process - free plans allow only one service.
 
@@ -848,6 +855,8 @@ The following defaults are flipped in production (`APP_ENV=production`):
 
 # Local Development
 
+Requires Python 3.11+ and Docker (Docker Desktop, which needs WSL2 on Windows). No cloud account needed - the whole stack runs locally.
+
 ## Clone Repository
 
 ```bash
@@ -860,6 +869,8 @@ cd feedstream
 ```bash
 docker compose up -d postgres redis
 ```
+
+Add `prometheus grafana` to also run the observability stack (`http://localhost:9090` and `http://localhost:3000`, admin/admin). Prometheus scrapes `host.docker.internal:8000` and `:9100`, so start the API and worker before expecting panels to show data.
 
 ## Install Dependencies
 
@@ -887,22 +898,25 @@ uvicorn feedstream.main:app --reload
 python -m feedstream.worker
 ```
 
+It serves its own metrics on `WORKER_METRICS_PORT` (9100) and stops cleanly on `SIGINT`/`SIGTERM`. On Windows it falls back to `signal.signal`, since asyncio has no `add_signal_handler` there.
+
 ---
 
 # Testing
 
-Feedstream treats testing as a first-class feature. Every test file under `tests/` maps to a real production concern.
+Feedstream treats testing as a first-class feature. Every test file under `tests/` maps to a real production concern. 61 tests across 12 files, run on Python 3.11 and 3.13 in CI.
 
 | Test file | Covers |
 | --- | --- |
 | `test_health.py` | `/healthz` liveness behavior |
 | `test_events.py` | `/events` filtering, cursor pagination, validation, response schema |
-| `test_cache.py` | Redis cache hits, misses, TTL, and write-side invalidation |
-| `test_rate_limit.py` | slowapi + Redis-backed rate limiting on `ops` and `events` tags |
+| `test_cache.py` | Cache hits, misses, TTL, `SCAN`-based invalidation, and Redis-outage cooldown |
+| `test_rate_limit.py` | slowapi limits on `ops` and `events` tags, storage URI derivation, fail-open when storage is unreachable |
 | `test_metrics.py` | `/metrics` output and Prometheus client wiring |
 | `test_tracing.py` | Request-ID propagation middleware |
-| `test_worker.py` | Ingestion function, dedup, retry, circuit breaker, graceful shutdown |
+| `test_worker.py` | Ingestion, dedup, retry, circuit breaker, failure backoff, signal handling, graceful shutdown |
 | `test_worker_metrics.py` | Worker Prometheus endpoint serves `/metrics` and 404s other paths |
+| `test_lifespan.py` | Embedded worker and retention tasks start, and stop cleanly, inside the API process |
 | `test_retention.py` | Retention job deletes only expired rows, batch size honored |
 | `test_debug_stats.py` | `/debug/stats` token auth and payload shape |
 | `test_landing.py` | `/` landing page renders with correct links |
@@ -1009,15 +1023,16 @@ Key architectural choices include:
 
 | Decision                      | Reason                                |
 | ----------------------------- | ------------------------------------- |
-| Separate worker process       | Isolation between ingestion and API   |
+| Separate worker process       | Isolation between ingestion and API (embedded on the free single-service profile) |
 | PostgreSQL as source of truth | Reliability and query capability      |
-| Redis caching                 | Reduced latency and database pressure |
+| Database-level `dedup_key`    | Idempotency survives restarts and replays, unlike in-memory sets |
+| Redis caching                 | Reduced latency and database pressure, with a fail-fast outage policy |
 | Cursor pagination             | Better scaling characteristics        |
 | Prometheus + Grafana          | Industry-standard observability       |
 | Structured logging            | Easier diagnostics and debugging      |
-| Fly.io deployment             | Simple production hosting             |
+| Render (free) / Fly.io (paid) | Zero-cost public demo; multi-process profile when volume justifies it |
 
-Detailed explanations are available in the ADR documents.
+Detailed explanations are available in the ADR documents ([0001](docs/adr/0001-prometheus-grafana-observability.md)–[0006](docs/adr/0006-free-tier-single-process-deployment.md)).
 
 ---
 
@@ -1033,7 +1048,10 @@ Decisions made in the interest of simplicity, with the cost acknowledged up fron
 | **Cursor format is base64-encoded `received_at:id`** | Tied to a single sort order. If the API ever supports sorting by other columns, the cursor must be redesigned (e.g. a JSON envelope). |
 | **In-process circuit breaker** | State is per-process, so each Fly machine maintains its own breaker. Acceptable because the breaker is short-lived (default 60 s). For multi-replica correctness, move it to Redis. |
 | **Postgres as the only durable store** | No read replica. If the query load grows, the API process and retention job will compete for the same primary connection pool. |
-| **`ENABLE_DOCS=false` in production** | Saves a few KB and hides the schema. If you want docs in prod, flip it and protect `/docs` behind the same token as `/debug/stats`. |
+| **`ENABLE_DOCS` differs by profile** | The paid Fly profile hides `/docs`; the public Render demo serves it, because reviewers need to reach the schema. Gate it behind `DEBUG_STATS_TOKEN` if that matters. |
+| **Free tier sleeps after 15 idle minutes** | Ingestion pauses while asleep and the next request waits ~60 s for a cold start. A keep-alive pinger would consume the entire 750 instance-hour monthly allowance, so none is configured. |
+| **Free instance is 0.1 vCPU** | Throughput is well below the ~90 events/s observed on a local machine against the same upstream. Ingestion is bound by Postgres round-trips, not by the stream. |
+| **Cache is not durable on the free profile** | Render's free Key Value is in-memory, so the cache empties on restart. Correctness does not depend on it: misses fall through to Postgres and the outage cooldown makes the failure cheap. |
 
 ---
 
@@ -1045,12 +1063,13 @@ Ideas considered for a future iteration, ordered roughly by impact:
 | --- | --- | --- |
 | Query | Geographic bounding-box filters (`?bbox=lat1,lon1,lat2,lon2`) | Natural fit for the AIS payload; needs a GIST index |
 | Query | Time-bucketed aggregates (`/events/stats?bucket=1h`) | Reduces load on long time-range scans |
-| Throughput | Multi-worker ingestion with a real broker (Kafka / NATS) | Today's single worker is the bottleneck above ~1k events/s |
+| Throughput | Multi-worker ingestion with a real broker (Kafka / NATS) | The single worker tops out around 90 events/s on one core against this upstream |
 | Throughput | Read replica for the API process | Decouples query load from retention writes |
 | Cache | Move circuit-breaker state into Redis | Required before scaling to more than one worker replica |
 | Streaming | WebSocket or SSE push endpoint for new events | Complements the current poll-based `/events` |
 | Analytics | Vessel movement aggregation and dwell-time analytics | Separate read model, can be backed by hourly rollups |
 | Operations | Alerting rules in Grafana (e.g. ingestion flatline, error rate spike) | Closes the observability loop |
+| Operations | Smoke test that opens the real upstream socket and asserts one message arrives | Would have caught the handshake-timeout bug before deploy |
 
 ---
 
