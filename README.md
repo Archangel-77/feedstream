@@ -751,18 +751,40 @@ Each process scales and restarts independently. Only the `worker` writes events;
 Before the Deploy workflow can succeed:
 
 ```bash
-# 1. Provision the app and dependencies
-fly apps create feedstream
-fly postgres create --name feedstream-db
-fly postgres attach feedstream-db -a feedstream     # sets DATABASE_URL
-fly secrets set -a feedstream REDIS_URL=redis://... AIS_API_KEY=... DEBUG_STATS_TOKEN=...
+# 0. Install the CLI and sign in (Windows: pwsh -Command "iwr https://fly.io/install.ps1 -useb | iex")
+fly auth login
 
-# 2. Store the deploy credential as a GitHub Actions secret
+# 1. Create the app. The name must be globally unique; if you use another name,
+#    update `app` and PUBLIC_BASE_URL in fly.toml.
+fly apps create feedstream
+
+# 2. Managed Postgres (cheapest plan is Dev-256), then attach it
+fly mpg create --name feedstream-db --region ams --plan Dev-256
+fly mpg attach <cluster-id> --app feedstream        # sets DATABASE_URL in libpq form
+
+# 3. Rewrite DATABASE_URL for SQLAlchemy's asyncpg driver
+fly secrets set -a feedstream \
+  DATABASE_URL="postgresql+asyncpg://USER:PASSWORD@HOST:5432/DBNAME"
+#    - asyncpg spells TLS as ?ssl=require, not ?sslmode=require
+#    - URL-encode special characters in the password (%40 for @, %25 for %)
+
+# 4. Redis (Upstash, provisioned inside your org)
+fly redis create
+fly redis status <redis-name>                       # copy the redis:// URL
+fly secrets set -a feedstream REDIS_URL="redis://..."
+
+# 5. Application secrets
+fly secrets set -a feedstream AIS_API_KEY=... DEBUG_STATS_TOKEN=...
+
+# 6. Deploy token for GitHub Actions; copy the whole "FlyV1 fm2_..." string
+fly tokens create deploy -a feedstream -x 2160h
 gh secret set FLY_API_TOKEN --repo Archangel-77/feedstream
 
-# 3. Deploy
+# 7. Deploy
 gh workflow run deploy.yml
 ```
+
+Alternatively, point `DATABASE_URL`/`REDIS_URL` at any reachable Postgres/Redis (Neon, Supabase, Upstash) - Fly only needs the app itself and the secrets.
 
 Once one deploy succeeds, restore automatic deploys by adding the `push: branches: ["main"]` trigger back to [`deploy.yml`](.github/workflows/deploy.yml).
 
