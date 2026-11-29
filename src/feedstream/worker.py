@@ -102,6 +102,28 @@ def _handle_signal() -> None:
     request_shutdown()
 
 
+def _install_signal_handlers() -> None:
+    """Install SIGINT/SIGTERM handlers, tolerating platforms without asyncio support.
+
+    Windows' ProactorEventLoop does not implement ``add_signal_handler``, so the
+    worker crashed at startup there. Fall back to the synchronous API.
+    """
+    signals = (signal.SIGINT, signal.SIGTERM)
+    try:
+        loop = asyncio.get_running_loop()
+        for sig in signals:
+            loop.add_signal_handler(sig, _handle_signal)
+        return
+    except (NotImplementedError, AttributeError, RuntimeError):
+        logger.debug("asyncio signal handlers unavailable; using signal.signal")
+
+    for sig in signals:
+        try:
+            signal.signal(sig, lambda *_: _handle_signal())
+        except (ValueError, OSError):
+            logger.debug("Could not install handler for signal %s", sig)
+
+
 def request_shutdown() -> None:
     """Ask the ingest loop to stop (used by signal handlers and embedded mode)."""
     _shutdown.set()
@@ -109,9 +131,7 @@ def request_shutdown() -> None:
 
 async def run(*, install_signal_handlers: bool = True) -> None:
     if install_signal_handlers:
-        loop = asyncio.get_running_loop()
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            loop.add_signal_handler(sig, _handle_signal)
+        _install_signal_handlers()
 
     start_metrics_server(port=settings.worker_metrics_port)
     set_worker_state("retrying")

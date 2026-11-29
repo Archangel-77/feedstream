@@ -565,6 +565,10 @@ Prometheus periodically scrapes:
 
 ## Grafana Dashboards
 
+![Feedstream Observability dashboard showing ingestion rate, ingestion and query p95 latency, worker state, cache hit ratio, and DB pool usage](docs/images/grafana-dashboard.png)
+
+Captured from the local stack while the worker was ingesting live AIS data (the six provisioned panels, ~90 events/s, ingestion p95 ≈ 4.9 ms, query p95 ≈ 9 ms).
+
 Grafana provides visualization for:
 
 * Event throughput

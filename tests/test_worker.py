@@ -329,3 +329,24 @@ async def test_sleep_or_shutdown_returns_immediately_when_stopping():
 
     assert elapsed < 1
     _shutdown.clear()
+
+
+# --- signal handling portability ---
+
+
+def test_install_signal_handlers_falls_back_when_asyncio_lacks_support(monkeypatch):
+    """Windows' ProactorEventLoop raises NotImplementedError for add_signal_handler."""
+    import signal
+
+    registered = []
+
+    class NoSignalHandlerLoop:
+        def add_signal_handler(self, sig, cb):
+            raise NotImplementedError
+
+    monkeypatch.setattr(worker_module.asyncio, "get_running_loop", lambda: NoSignalHandlerLoop())
+    monkeypatch.setattr(worker_module.signal, "signal", lambda sig, h: registered.append(sig))
+
+    worker_module._install_signal_handlers()
+
+    assert registered == [signal.SIGINT, signal.SIGTERM]
